@@ -4,8 +4,8 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Code2,
   Copy,
-  Folder,
   Loader2,
   PanelRight,
   Reply,
@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Approval, Chat, ChatStatus, Message, UserProfile } from '../types';
+import type { PanelTab } from './WorkspacePanel';
 
 interface ChatViewProps {
   user: UserProfile;
@@ -24,14 +25,17 @@ interface ChatViewProps {
   approvals: Approval[];
   status: ChatStatus;
   typingNames: string[];
-  drawerOpen: boolean;
+  panelOpen: boolean;
+  activePanelTab: PanelTab;
+  externalDraftAppend: string;
+  onConsumeExternalDraft: () => void;
   onSendMessage: (payload: {
     content: string;
     replyToId: string | null;
     invokeModelId: string | null;
   }) => Promise<void>;
   onOpenAddAi: () => void;
-  onToggleDrawer: () => void;
+  onOpenPanelTab: (tab: PanelTab) => void;
   onDecideApproval: (approvalId: string, decision: 'approved' | 'denied') => Promise<void>;
   onTyping: (isTyping: boolean) => void;
   onOpenArtifact: (artifactId: string) => void;
@@ -112,10 +116,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
   approvals,
   status,
   typingNames,
-  drawerOpen,
+  panelOpen,
+  activePanelTab,
+  externalDraftAppend,
+  onConsumeExternalDraft,
   onSendMessage,
   onOpenAddAi,
-  onToggleDrawer,
+  onOpenPanelTab,
   onDecideApproval,
   onTyping,
   onOpenArtifact,
@@ -129,6 +136,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
   const [decidingId, setDecidingId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (externalDraftAppend) {
+      setDraft((prev) => (prev ? `${prev} ${externalDraftAppend}` : externalDraftAppend));
+      onConsumeExternalDraft();
+    }
+  }, [externalDraftAppend, onConsumeExternalDraft]);
 
   // Reset AI target if removed from chat
   useEffect(() => {
@@ -197,30 +211,38 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             onClick={onOpenAddAi}
             className="flex items-center gap-1.5 rounded-xl bg-violet-600/20 px-3 py-1.5 text-xs font-medium text-violet-200 ring-1 ring-violet-500/35 transition hover:bg-violet-600/30"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            {chat.aiModels.length > 0 ? 'AI Models' : 'Add AI'}
+            {chat.aiModels.length > 0 ? 'AI' : 'Add AI'}
           </button>
 
           <button
-            onClick={onToggleDrawer}
-            title="Folder, Files & Chat Details"
+            onClick={() => onOpenPanelTab('code')}
+            title="Open Live Code Explorer & Editor"
+            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium ring-1 transition ${
+              panelOpen && activePanelTab === 'code'
+                ? 'bg-emerald-500/20 text-emerald-200 ring-emerald-500/40'
+                : 'bg-white/[0.04] text-zinc-300 ring-white/[0.07] hover:bg-white/[0.09] hover:text-white'
+            }`}
+          >
+            <Code2 className={`h-3.5 w-3.5 ${chat.folderPath ? 'text-emerald-400' : 'text-zinc-400'}`} />
+            Code
+          </button>
+
+          <button
+            onClick={() => onOpenPanelTab('info')}
+            title="Invite Friends, Changes & Chat Details"
             className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium ring-1 transition ${
-              drawerOpen
-                ? 'bg-white/[0.1] text-white ring-white/[0.15]'
+              panelOpen && activePanelTab !== 'code'
+                ? 'bg-white/[0.12] text-white ring-white/[0.18]'
                 : 'bg-white/[0.04] text-zinc-400 ring-white/[0.07] hover:text-zinc-100'
             }`}
           >
-            {chat.folderPath ? (
-              <Folder className="h-3.5 w-3.5 text-emerald-400" />
-            ) : (
-              <PanelRight className="h-3.5 w-3.5" />
-            )}
-            <span className="hidden sm:inline">{chat.folderPath ? 'Folder' : 'Details'}</span>
+            <PanelRight className="h-3.5 w-3.5" />
           </button>
         </div>
       </header>

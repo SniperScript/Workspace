@@ -284,6 +284,118 @@ function safeSyncBranch(folderPath, branchName, stashIfDirty = false) {
   return { ok: pull.ok, dirty: false, message: pull.output || 'Synced cleanly.' };
 }
 
+function listFileTree(folderPath, branchName, maxDepth = 4) {
+  if (!folderPath || !fs.existsSync(folderPath)) {
+    return { ok: false, root: '', branch: '', entries: [], error: 'No folder linked.' };
+  }
+  const cwd = resolveWorkdir(folderPath, branchName);
+  const branch = getActiveBranch(cwd);
+
+  let count = 0;
+  const MAX_ITEMS = 400;
+
+  const walk = (dir, depth) => {
+    if (depth > maxDepth || count >= MAX_ITEMS) return [];
+    let dirents = [];
+    try {
+      dirents = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+    dirents.sort((a, b) => {
+      if (a.isDirectory() && !b.isDirectory()) return -1;
+      if (!a.isDirectory() && b.isDirectory()) return 1;
+      return a.name.localeCompare(b.name);
+    });
+
+    const nodes = [];
+    for (const item of dirents) {
+      if (IGNORED_DIRS.has(item.name)) continue;
+      if (count >= MAX_ITEMS) break;
+      const full = path.join(dir, item.name);
+      const rel = path.relative(cwd, full).split(path.sep).join('/');
+      count += 1;
+      if (item.isDirectory()) {
+        nodes.push({
+          name: item.name,
+          path: rel,
+          type: 'dir',
+          children: walk(full, depth + 1),
+        });
+      } else {
+        let size = 0;
+        try {
+          size = fs.statSync(full).size;
+        } catch {
+          // ignore
+        }
+        nodes.push({
+          name: item.name,
+          path: rel,
+          type: 'file',
+          size,
+        });
+      }
+    }
+    return nodes;
+  };
+
+  return {
+    ok: true,
+    root: cwd,
+    branch,
+    entries: walk(cwd, 0),
+  };
+}
+
+function readFileRaw(folderPath, branchName, relPath) {
+  if (!folderPath || !fs.existsSync(folderPath)) {
+    return { ok: false, error: 'No folder linked.' };
+  }
+  const cwd = resolveWorkdir(folderPath, branchName);
+  const target = jailPath(cwd, relPath);
+  if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
+    return { ok: false, error: `File not found: ${relPath}` };
+  }
+  const stat = fs.statSync(target);
+  if (stat.size > 1024 * 1024) {
+    return { ok: false, error: `File is too large to edit inline (${Math.round(stat.size / 1024)} KB).` };
+  }
+  const buf = fs.readFileSync(target);
+  // Check for binary NUL bytes
+  const sample = buf.subarray(0, Math.min(buf.length, 4096));
+  if (sample.includes(0)) {
+    return { ok: false, error: 'Binary file cannot be edited as text.' };
+  }
+  return {
+    ok: true,
+    path: relPath,
+    content: buf.toString('utf8'),
+    size: stat.size,
+  };
+}
+
+function getGitOverview(folderPath, branchName) {
+  if (!folderPath || !fs.existsSync(folderPath)) {
+    return { ok: false, isGit: false, branch: '', status: '', diff: '' };
+  }
+  const cwd = resolveWorkdir(folderPath, branchName);
+  const isGit = isGitRepoWithCommits(cwd);
+  if (!isGit) {
+    return { ok: true, isGit: false, branch: '', status: 'Not a git repository yet.', diff: '' };
+  }
+  const branch = getActiveBranch(cwd);
+  const st = runGit(cwd, ['status', '--short']);
+  const df = runGit(cwd, ['diff']);
+  return {
+    ok: true,
+    isGit: true,
+    branch,
+    status: st.output || '',
+    diff: df.output || '',
+  };
+}
+
 module.exports = {
   READ_TOOLS,
   jailPath,
@@ -293,4 +405,7 @@ module.exports = {
   executeTool,
   safeSyncBranch,
   getActiveBranch,
+  listFileTree,
+  readFileRaw,
+  getGitOverview,
 };

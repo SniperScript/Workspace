@@ -191,6 +191,58 @@ test('human-to-human chat -> add AI later -> AI receives full history & enforces
       await new Promise((r) => setTimeout(r, 50));
     }
     assert.equal(fs.readFileSync(path.join(projectDir, 'plan.txt'), 'utf8'), 'Build login page\n');
+
+    // 6. Test live File Explorer & Collaborative Code Editor APIs
+    const treeRes = await (await fetch(`${base}/api/chats/${chat.id}/files`)).json();
+    assert.equal(treeRes.ok, true);
+    assert.ok(treeRes.entries.some((e) => e.path === 'index.js'));
+
+    const readRes = await (await fetch(`${base}/api/chats/${chat.id}/file?path=index.js`)).json();
+    assert.equal(readRes.ok, true);
+    assert.match(readRes.content, /console\.log\("v1"\)/);
+
+    // Direct teammate edit when allowTeammateEdit is true
+    const directSave = await (
+      await fetch(`${base}/api/chats/${chat.id}/file`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: 'index.js',
+          content: 'console.log("v2 from Dev");\n',
+          editedByUserId: dev.id,
+        }),
+      })
+    ).json();
+    assert.equal(directSave.ok, true);
+    assert.equal(directSave.pendingApproval, false);
+    assert.equal(fs.readFileSync(path.join(projectDir, 'index.js'), 'utf8'), 'console.log("v2 from Dev");\n');
+
+    // Disable direct teammate edit -> teammate edit must create approval card instead of writing immediately
+    await fetch(`${base}/api/chats/${chat.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ allowTeammateEdit: false }),
+    });
+    const gatedResp = await fetch(`${base}/api/chats/${chat.id}/file`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        path: 'index.js',
+        content: 'console.log("v3 gated");\n',
+        editedByUserId: dev.id,
+      }),
+    });
+    assert.equal(gatedResp.status, 202);
+    const gatedJson = await gatedResp.json();
+    assert.equal(gatedJson.pendingApproval, true);
+    // File not modified until Leader approves
+    assert.equal(fs.readFileSync(path.join(projectDir, 'index.js'), 'utf8'), 'console.log("v2 from Dev");\n');
+    await fetch(`${base}/api/chats/${chat.id}/approvals/${gatedJson.approval.id}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: 'approved', decidedByUserId: rhea.id }),
+    });
+    assert.equal(fs.readFileSync(path.join(projectDir, 'index.js'), 'utf8'), 'console.log("v3 gated");\n');
   } finally {
     await hub.stop();
     llmServer.close();

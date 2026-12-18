@@ -26,6 +26,7 @@ export interface Chat {
   folderPath: string;
   repoUrl: string;
   branchName: string;
+  allowTeammateEdit?: boolean;
   notes: string;
   messageCount: number;
   lastMessagePreview: string;
@@ -94,11 +95,36 @@ export interface SettingsData {
   openaiModel: string;
 }
 
+export interface TunnelState {
+  status: 'stopped' | 'starting' | 'running' | 'error';
+  publicUrl: string;
+  provider: string;
+  error: string;
+}
+
 export interface NetworkInfo {
   port: number;
   localUrl: string;
   lanUrls: string[];
+  publicUrl?: string;
+  tunnel?: TunnelState;
   onlineUserIds: string[];
+}
+
+export interface FileTreeEntry {
+  name: string;
+  path: string;
+  type: 'dir' | 'file';
+  size?: number;
+  children?: FileTreeEntry[];
+}
+
+export interface GitOverview {
+  ok: boolean;
+  isGit: boolean;
+  branch: string;
+  status: string;
+  diff: string;
 }
 
 export interface DesktopBridge {

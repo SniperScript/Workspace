@@ -132,6 +132,7 @@ class WorkspaceStore {
       folderPath: folderPath ? path.resolve(folderPath) : '',
       repoUrl: String(repoUrl || '').trim(),
       branchName: `chat/${slugify(cleanName)}`,
+      allowTeammateEdit: true,
       notes: '',
       createdAt: new Date().toISOString(),
     };
@@ -203,6 +204,9 @@ class WorkspaceStore {
     if (patch.notes !== undefined) chat.notes = String(patch.notes);
     if (patch.name !== undefined && String(patch.name).trim()) {
       chat.name = String(patch.name).trim();
+    }
+    if (patch.allowTeammateEdit !== undefined) {
+      chat.allowTeammateEdit = Boolean(patch.allowTeammateEdit);
     }
     if (patch.leaderUserId !== undefined) chat.leaderUserId = patch.leaderUserId;
     this.save();

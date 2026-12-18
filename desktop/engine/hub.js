@@ -7,6 +7,7 @@ const { WebSocketServer } = require('ws');
 const { WorkspaceStore } = require('./store');
 const executor = require('./executor');
 const { discoverAvailableModels, runRealAi } = require('./ai');
+const { TunnelManager } = require('./tunnel');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -58,7 +59,7 @@ function sendJson(res, status, data) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET,POST,PATCH,DELETE,OPTIONS',
+    'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
   });
   res.end(payload);
@@ -73,6 +74,7 @@ class EmbeddedWorkspaceHub {
     this.pendingApprovals = new Map(); // approvalId -> { resolve }
     this.chatQueues = new Map(); // chatId -> Promise chain (FIFO lock)
     this.chatStatus = new Map(); // chatId -> { state, detail }
+    this.tunnel = new TunnelManager();
     this.server = null;
     this.wss = null;
   }
@@ -263,7 +265,7 @@ class EmbeddedWorkspaceHub {
     if (method === 'OPTIONS') {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET,POST,PATCH,DELETE,OPTIONS',
+        'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type',
       });
       res.end();
@@ -276,12 +278,29 @@ class EmbeddedWorkspaceHub {
       }
 
       if (method === 'GET' && pathname === '/api/network') {
+        const tunnel = this.tunnel.getState();
         return sendJson(res, 200, {
           port: this.port,
           localUrl: `http://127.0.0.1:${this.port}`,
           lanUrls: getLanUrls(this.port),
+          publicUrl: tunnel.publicUrl || '',
+          tunnel,
           onlineUserIds: this.getOnlineUserIds(),
         });
+      }
+
+      if (method === 'POST' && pathname === '/api/tunnel/start') {
+        const state = await this.tunnel.start(this.port, (updated) => {
+          this.broadcast({ type: 'tunnel_update', tunnel: updated });
+        });
+        this.broadcast({ type: 'tunnel_update', tunnel: state });
+        return sendJson(res, 200, state);
+      }
+
+      if (method === 'POST' && pathname === '/api/tunnel/stop') {
+        const state = this.tunnel.stop();
+        this.broadcast({ type: 'tunnel_update', tunnel: state });
+        return sendJson(res, 200, state);
       }
 
       if (method === 'GET' && pathname === '/api/settings') {
@@ -440,6 +459,97 @@ class EmbeddedWorkspaceHub {
           return sendJson(res, 200, resSync);
         }
 
+        // --- Live Code Explorer & Editor APIs ---
+
+        if (method === 'GET' && sub === 'files') {
+          return sendJson(res, 200, executor.listFileTree(chat.folderPath, chat.branchName));
+        }
+
+        if (method === 'GET' && sub === 'file') {
+          const relPath = urlObj.searchParams.get('path') || '';
+          const resFile = executor.readFileRaw(chat.folderPath, chat.branchName, relPath);
+          return sendJson(res, resFile.ok ? 200 : 400, resFile);
+        }
+
+        if (method === 'PUT' && sub === 'file') {
+          const body = await readJsonBody(req);
+          const relPath = String(body.path || '').trim();
+          const content = String(body.content ?? '');
+          const editor = this.store.getUser(body.editedByUserId);
+          if (!relPath) return sendJson(res, 400, { detail: 'File path is required.' });
+          if (!chat.folderPath) return sendJson(res, 400, { detail: 'No folder linked to this chat.' });
+
+          const isLeader = !chat.leaderUserId || body.editedByUserId === chat.leaderUserId;
+          const canDirectEdit = isLeader || chat.allowTeammateEdit !== false;
+
+          if (!canDirectEdit) {
+            const leader = this.store.getUser(chat.leaderUserId);
+            const preview = executor.buildPreview(chat.folderPath, chat.branchName, 'write_file', {
+              path: relPath,
+              content,
+            });
+            const approval = this.store.createApproval(chatId, {
+              targetUserId: chat.leaderUserId,
+              targetName: leader ? leader.name : 'Leader',
+              triggeredByName: editor ? editor.name : 'Teammate',
+              modelLabel: `${editor ? editor.name : 'Teammate'} (Code Editor)`,
+              toolName: 'write_file',
+              toolArgs: { path: relPath, content },
+              previewDiff: preview,
+            });
+            this.broadcast({ type: 'approval_created', approval });
+            return sendJson(res, 202, {
+              ok: true,
+              pendingApproval: true,
+              approval,
+              message: `Edit sent to ${leader ? leader.name : 'Leader'} for approval.`,
+            });
+          }
+
+          const writeRes = executor.executeTool(chat.folderPath, chat.branchName, 'write_file', {
+            path: relPath,
+            content,
+          });
+          if (!writeRes.ok) return sendJson(res, 400, { detail: writeRes.output });
+
+          if (writeRes.diff) {
+            const art = this.store.addArtifact(chatId, {
+              kind: 'diff',
+              title: `edit: ${relPath}`,
+              content: writeRes.diff,
+              createdBy: editor ? editor.name : 'Editor',
+            });
+            this.broadcast({ type: 'artifact_created', artifact: art });
+          }
+          this.broadcast({
+            type: 'file_saved',
+            chatId,
+            path: relPath,
+            content,
+            editedByUserId: body.editedByUserId || '',
+            editedByName: editor ? editor.name : 'Someone',
+          });
+          return sendJson(res, 200, {
+            ok: true,
+            pendingApproval: false,
+            path: relPath,
+            diff: writeRes.diff || '',
+          });
+        }
+
+        if (method === 'GET' && sub === 'git') {
+          return sendJson(res, 200, executor.getGitOverview(chat.folderPath, chat.branchName));
+        }
+
+        if (method === 'POST' && sub === 'git/commit') {
+          const body = await readJsonBody(req);
+          const msg = String(body.message || 'Workspace code update').trim();
+          const resGit = executor.executeTool(chat.folderPath, chat.branchName, 'git_commit_push', {
+            message: msg,
+          });
+          return sendJson(res, resGit.ok ? 200 : 400, resGit);
+        }
+
         if (method === 'POST' && sub.startsWith('approvals/')) {
           const approvalId = decodeURIComponent(sub.slice('approvals/'.length));
           const body = await readJsonBody(req);
@@ -457,6 +567,18 @@ class EmbeddedWorkspaceHub {
           if (waiter) {
             this.pendingApprovals.delete(approvalId);
             waiter.resolve(body.decision);
+          } else if (body.decision === 'approved' && existing.toolName === 'write_file') {
+            // Standalone teammate code-editor approval (not inside an AI waiter)
+            const writeRes = executor.executeTool(chat.folderPath, chat.branchName, 'write_file', existing.toolArgs);
+            if (writeRes.ok) {
+              this.broadcast({
+                type: 'file_saved',
+                chatId,
+                path: existing.toolArgs.path,
+                content: existing.toolArgs.content,
+                editedByName: existing.triggeredByName,
+              });
+            }
           }
           return sendJson(res, 200, updated);
         }
@@ -541,6 +663,7 @@ class EmbeddedWorkspaceHub {
   }
 
   stop() {
+    this.tunnel.stop();
     return new Promise((resolve) => {
       if (this.wss) this.wss.close();
       if (this.server) {

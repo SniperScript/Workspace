@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MessageSquarePlus, Sparkles } from 'lucide-react';
-import { api, openSocket } from './api';
+import { api, normalizeHostUrl, openSocket } from './api';
 import { ChatView } from './components/ChatView';
-import { InfoDrawer } from './components/InfoDrawer';
 import { AddAiModal, JoinChatModal, NewChatModal, SettingsModal } from './components/Modals';
 import { Sidebar } from './components/Sidebar';
+import { WorkspacePanel, type PanelTab } from './components/WorkspacePanel';
 import type {
   AiModel,
   Approval,
@@ -17,6 +17,15 @@ import type {
   UserProfile,
 } from './types';
 
+function readUrlJoinCode(): string {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('join') || '').trim().toUpperCase();
+  } catch {
+    return '';
+  }
+}
+
 export const App: React.FC = () => {
   const [user, setUser] = useState<UserProfile | null>(() => {
     try {
@@ -27,7 +36,10 @@ export const App: React.FC = () => {
     }
   });
 
-  // First-run setup form state
+  const [remoteHostUrl, setRemoteHostUrl] = useState<string>(() => api.getBaseUrl());
+  const [pendingUrlJoinCode, setPendingUrlJoinCode] = useState<string>(() => readUrlJoinCode());
+
+  // First-run setup form
   const [nameInput, setNameInput] = useState('');
   const [hostUrlInput, setHostUrlInput] = useState(() => api.getBaseUrl());
   const [showHostOption, setShowHostOption] = useState(false);
@@ -44,8 +56,21 @@ export const App: React.FC = () => {
   const [network, setNetwork] = useState<NetworkInfo | null>(null);
   const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
 
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  // Sliding UI Layout State
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [activePanelTab, setActivePanelTab] = useState<PanelTab>('code');
+  const [panelWide, setPanelWide] = useState(false);
   const [highlightedArtifactId, setHighlightedArtifactId] = useState<string | null>(null);
+  const [draftAppend, setDraftAppend] = useState('');
+  const [lastSavedFileEvent, setLastSavedFileEvent] = useState<{
+    chatId: string;
+    path: string;
+    content: string;
+    editedByName: string;
+    ts: number;
+  } | null>(null);
+
   const [modal, setModal] = useState<null | 'new-chat' | 'join' | 'add-ai' | 'settings'>(null);
   const [errorToast, setErrorToast] = useState<string | null>(null);
 
@@ -58,10 +83,10 @@ export const App: React.FC = () => {
   const showError = (err: unknown) => {
     const msg = err instanceof Error ? err.message : String(err);
     setErrorToast(msg);
-    setTimeout(() => setErrorToast((cur) => (cur === msg ? null : cur)), 5000);
+    setTimeout(() => setErrorToast((cur) => (cur === msg ? null : cur)), 5500);
   };
 
-  const refreshData = useCallback(async (u: UserProfile) => {
+  const refreshData = useCallback(async (u: UserProfile, preferredChatId?: string) => {
     try {
       const [chatList, modelList, sett, net] = await Promise.all([
         api.listChats(u.id),
@@ -74,28 +99,46 @@ export const App: React.FC = () => {
       setSettings(sett);
       setNetwork(net);
       setOnlineUserIds(net.onlineUserIds);
-      if (chatList.length > 0) {
-        setActiveChatId((prev) => (prev && chatList.some((c) => c.id === prev) ? prev : chatList[0].id));
+      if (preferredChatId && chatList.some((c) => c.id === preferredChatId)) {
+        setActiveChatId(preferredChatId);
+      } else if (chatList.length > 0) {
+        setActiveChatId((prev) =>
+          prev && chatList.some((c) => c.id === prev) ? prev : chatList[0].id,
+        );
+      } else {
+        setActiveChatId('');
       }
     } catch (err) {
       showError(err);
     }
   }, []);
 
-  // Re-verify saved user profile on startup
+  // Re-verify profile & handle ?join=CODE auto-join on startup
   useEffect(() => {
     if (!user) return;
     api
       .saveProfile({ id: user.id, name: user.name })
-      .then((verified) => {
+      .then(async (verified) => {
         setUser(verified);
         localStorage.setItem('workspace_profile', JSON.stringify(verified));
-        refreshData(verified);
+        let joinedId: string | undefined;
+        if (pendingUrlJoinCode) {
+          try {
+            const joined = await api.joinChat(pendingUrlJoinCode, verified.id);
+            joinedId = joined.id;
+          } catch {
+            // ignore invalid code in URL
+          } finally {
+            setPendingUrlJoinCode('');
+            window.history.replaceState({}, '', window.location.pathname);
+          }
+        }
+        await refreshData(verified, joinedId);
       })
       .catch(showError);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [remoteHostUrl]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Load selected chat bundle
+  // Load active chat messages/approvals/artifacts
   useEffect(() => {
     if (!activeChatId) return;
     let cancelled = false;
@@ -113,9 +156,9 @@ export const App: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [activeChatId]);
+  }, [activeChatId, remoteHostUrl]);
 
-  // Real-time WebSocket
+  // Realtime WebSocket
   useEffect(() => {
     if (!user) return;
     const ws = openSocket(user.id);
@@ -128,6 +171,12 @@ export const App: React.FC = () => {
 
         if (data.type === 'presence') {
           setOnlineUserIds(data.onlineUserIds || []);
+        } else if (data.type === 'tunnel_update') {
+          setNetwork((prev) =>
+            prev
+              ? { ...prev, publicUrl: data.tunnel?.publicUrl || '', tunnel: data.tunnel }
+              : prev,
+          );
         } else if (data.type === 'chat_created' || data.type === 'chat_updated') {
           const updated: Chat = data.chat;
           if (!updated.members.includes(user.id)) return;
@@ -151,6 +200,14 @@ export const App: React.FC = () => {
           setArtifacts((prev) =>
             prev.some((a) => a.id === data.artifact.id) ? prev : [data.artifact, ...prev],
           );
+        } else if (data.type === 'file_saved' && data.chatId === curId) {
+          setLastSavedFileEvent({
+            chatId: data.chatId,
+            path: data.path,
+            content: data.content,
+            editedByName: data.editedByName || 'Teammate',
+            ts: Date.now(),
+          });
         } else if (data.type === 'chat_status' && data.chatId === curId) {
           setStatus({ state: data.state, detail: data.detail || '' });
         } else if (data.type === 'typing' && data.chatId === curId && data.userId !== user.id) {
@@ -171,23 +228,94 @@ export const App: React.FC = () => {
       ws.close();
       wsRef.current = null;
     };
-  }, [user]);
+  }, [user, remoteHostUrl]);
 
   const handleProfileSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!nameInput.trim()) return;
     try {
-      api.setBaseUrl(hostUrlInput);
+      const normalized = normalizeHostUrl(hostUrlInput);
+      api.setBaseUrl(normalized);
+      setRemoteHostUrl(normalized);
       const created = await api.saveProfile({ name: nameInput.trim() });
       localStorage.setItem('workspace_profile', JSON.stringify(created));
       setUser(created);
-      await refreshData(created);
+
+      let joinedId: string | undefined;
+      if (pendingUrlJoinCode) {
+        try {
+          const joined = await api.joinChat(pendingUrlJoinCode, created.id);
+          joinedId = joined.id;
+        } catch (err) {
+          showError(err);
+        } finally {
+          setPendingUrlJoinCode('');
+          window.history.replaceState({}, '', window.location.pathname);
+        }
+      }
+      await refreshData(created, joinedId);
     } catch (err) {
       showError(err);
     }
   };
 
-  // Real first-run onboarding (no fake dummy accounts!)
+  // Multi-Host Smart Join (works Linux <-> Windows, same Wi-Fi OR Public Tunnel!)
+  const handleSmartJoin = async ({ hostUrl, inviteCode }: { hostUrl: string; inviteCode: string }) => {
+    if (!user) return;
+    const normalized = normalizeHostUrl(hostUrl);
+    const targetBase = normalized || api.getBaseUrl();
+
+    // 1. Verify target host is reachable
+    try {
+      await api.checkHostHealth(targetBase);
+    } catch {
+      throw new Error(
+        targetBase
+          ? `Could not reach ${targetBase}. Make sure your friend's Workspace is open — if you're on different Wi-Fi networks, ask them to click "Go Public" in Invite & Info.`
+          : 'Could not reach local Workspace server.',
+      );
+    }
+
+    // 2. Ensure our real profile exists on the target host
+    const hostProfile = await api.saveProfileAt(targetBase, { name: user.name });
+    // 3. Join the chat on that host
+    const joinedChat = await api.joinChatAt(targetBase, inviteCode, hostProfile.id);
+
+    // 4. Switch app connection to that host cleanly
+    api.setBaseUrl(targetBase);
+    localStorage.setItem('workspace_profile', JSON.stringify(hostProfile));
+    setUser(hostProfile);
+    setRemoteHostUrl(targetBase);
+    await refreshData(hostProfile, joinedChat.id);
+  };
+
+  const handleDisconnectRemoteHost = async () => {
+    if (!user) return;
+    api.setBaseUrl('');
+    setRemoteHostUrl('');
+    try {
+      const localProfile = await api.saveProfileAt('', { name: user.name });
+      localStorage.setItem('workspace_profile', JSON.stringify(localProfile));
+      setUser(localProfile);
+      await refreshData(localProfile);
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  const handleOpenPanelTab = (tab: PanelTab) => {
+    if (panelOpen && activePanelTab === tab) {
+      setPanelOpen(false);
+      return;
+    }
+    setActivePanelTab(tab);
+    setPanelOpen(true);
+    // Auto-collapse left sidebar into sleek icon rail when opening Code Editor for maximum room!
+    if (tab === 'code') {
+      setSidebarCollapsed(true);
+    }
+  };
+
   if (!user) {
     return (
       <div className="flex h-screen w-screen items-center justify-center bg-[#050608] p-4 text-zinc-100">
@@ -201,7 +329,11 @@ export const App: React.FC = () => {
             </div>
             <div>
               <h1 className="text-base font-semibold text-white">Workspace</h1>
-              <p className="text-xs text-zinc-500">Human + AI Coding Chat</p>
+              <p className="text-xs text-zinc-500">
+                {pendingUrlJoinCode
+                  ? `Joining chat (${pendingUrlJoinCode})`
+                  : 'Human + AI Coding Chat'}
+              </p>
             </div>
           </div>
 
@@ -219,23 +351,25 @@ export const App: React.FC = () => {
             />
           </div>
 
-          <div>
-            <button
-              type="button"
-              onClick={() => setShowHostOption((v) => !v)}
-              className="text-[11px] text-zinc-500 hover:text-zinc-300"
-            >
-              {showHostOption ? 'Hide friend host URL' : 'Joining a friend’s host PC? (optional)'}
-            </button>
-            {showHostOption && (
-              <input
-                value={hostUrlInput}
-                onChange={(e) => setHostUrlInput(e.target.value)}
-                placeholder="e.g. http://192.168.1.25:4848 (blank = this PC)"
-                className="mt-2 w-full rounded-xl border border-white/[0.08] bg-[#050608] px-3 py-2 font-mono text-xs text-zinc-200 focus:border-violet-500/50 focus:outline-none"
-              />
-            )}
-          </div>
+          {!pendingUrlJoinCode && (
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowHostOption((v) => !v)}
+                className="text-[11px] text-zinc-500 hover:text-zinc-300"
+              >
+                {showHostOption ? 'Hide friend host URL' : 'Joining a friend’s host PC? (optional)'}
+              </button>
+              {showHostOption && (
+                <input
+                  value={hostUrlInput}
+                  onChange={(e) => setHostUrlInput(e.target.value)}
+                  placeholder="http://192.168.1.25:4848 or https://..."
+                  className="mt-2 w-full rounded-xl border border-white/[0.08] bg-[#050608] px-3 py-2 font-mono text-xs text-zinc-200 focus:border-violet-500/50 focus:outline-none"
+                />
+              )}
+            </div>
+          )}
 
           {errorToast && (
             <div className="rounded-xl bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
@@ -247,7 +381,7 @@ export const App: React.FC = () => {
             type="submit"
             className="w-full rounded-xl bg-violet-600 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-500"
           >
-            Continue
+            {pendingUrlJoinCode ? 'Join Chat' : 'Continue'}
           </button>
         </form>
       </div>
@@ -268,10 +402,11 @@ export const App: React.FC = () => {
           chats={chats}
           activeChatId={activeChatId}
           onlineCount={Math.max(1, onlineUserIds.length)}
-          onSelectChat={(id) => {
-            setActiveChatId(id);
-            setDrawerOpen(false);
-          }}
+          collapsed={sidebarCollapsed}
+          remoteHostUrl={remoteHostUrl}
+          onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+          onDisconnectRemoteHost={handleDisconnectRemoteHost}
+          onSelectChat={(id) => setActiveChatId(id)}
           onNewChat={() => setModal('new-chat')}
           onJoinChat={() => setModal('join')}
           onOpenSettings={() => setModal('settings')}
@@ -286,7 +421,10 @@ export const App: React.FC = () => {
               approvals={approvals}
               status={status}
               typingNames={typingNames}
-              drawerOpen={drawerOpen}
+              panelOpen={panelOpen}
+              activePanelTab={activePanelTab}
+              externalDraftAppend={draftAppend}
+              onConsumeExternalDraft={() => setDraftAppend('')}
               onSendMessage={async (payload) => {
                 try {
                   await api.sendMessage(activeChat.id, {
@@ -307,7 +445,7 @@ export const App: React.FC = () => {
                 }
                 setModal('add-ai');
               }}
-              onToggleDrawer={() => setDrawerOpen((v) => !v)}
+              onOpenPanelTab={handleOpenPanelTab}
               onDecideApproval={async (approvalId, decision) => {
                 try {
                   await api.decideApproval(activeChat.id, approvalId, decision, user.id);
@@ -324,17 +462,27 @@ export const App: React.FC = () => {
               }}
               onOpenArtifact={(artId) => {
                 setHighlightedArtifactId(artId);
-                setDrawerOpen(true);
+                setActivePanelTab('changes');
+                setPanelOpen(true);
               }}
             />
 
-            {drawerOpen && (
-              <InfoDrawer
+            {panelOpen && (
+              <WorkspacePanel
+                user={user}
                 chat={activeChat}
                 artifacts={artifacts}
                 network={network}
+                activeTab={activePanelTab}
+                wideMode={panelWide}
                 highlightedArtifactId={highlightedArtifactId}
-                onClose={() => setDrawerOpen(false)}
+                lastSavedFileEvent={lastSavedFileEvent}
+                onChangeTab={(tab) => {
+                  setActivePanelTab(tab);
+                  if (tab === 'code') setSidebarCollapsed(true);
+                }}
+                onToggleWide={() => setPanelWide((v) => !v)}
+                onClose={() => setPanelOpen(false)}
                 onPickFolder={async (manualPath) => {
                   try {
                     const folderPath =
@@ -348,7 +496,10 @@ export const App: React.FC = () => {
                     showError(err);
                   }
                 }}
-                onSyncGit={(stashIfDirty = false) => api.syncChat(activeChat.id, stashIfDirty)}
+                onToggleTeammateEdit={async (allow) => {
+                  const updated = await api.updateChat(activeChat.id, { allowTeammateEdit: allow });
+                  setChats((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+                }}
                 onSaveNotes={async (notes) => {
                   const updated = await api.updateChat(activeChat.id, { notes });
                   setChats((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
@@ -361,6 +512,23 @@ export const App: React.FC = () => {
                   const updated = await api.removeAiFromChat(activeChat.id, modelId);
                   setChats((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
                 }}
+                onStartTunnel={async () => {
+                  const st = await api.startTunnel();
+                  setNetwork((prev) =>
+                    prev ? { ...prev, publicUrl: st.publicUrl, tunnel: st } : prev,
+                  );
+                  return st;
+                }}
+                onStopTunnel={async () => {
+                  const st = await api.stopTunnel();
+                  setNetwork((prev) =>
+                    prev ? { ...prev, publicUrl: '', tunnel: st } : prev,
+                  );
+                  return st;
+                }}
+                onMentionFileInChat={(filePath) => {
+                  setDraftAppend(`\`${filePath}\``);
+                }}
               />
             )}
           </>
@@ -371,14 +539,22 @@ export const App: React.FC = () => {
             </div>
             <h2 className="text-sm font-semibold text-zinc-200">No chat selected</h2>
             <p className="mt-1 max-w-xs text-xs leading-relaxed text-zinc-500">
-              Start a human-to-human chat with your friends or create a coding chat. You can add AI models anytime later.
+              Start a human-to-human chat with your friends or join an existing chat with an invite link.
             </p>
-            <button
-              onClick={() => setModal('new-chat')}
-              className="mt-4 rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500"
-            >
-              + New Chat
-            </button>
+            <div className="mt-4 flex gap-2">
+              <button
+                onClick={() => setModal('new-chat')}
+                className="rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500"
+              >
+                + New Chat
+              </button>
+              <button
+                onClick={() => setModal('join')}
+                className="rounded-xl bg-white/[0.08] px-4 py-2 text-xs font-semibold text-zinc-200 hover:bg-white/[0.14]"
+              >
+                Join Friend&apos;s Chat
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -397,11 +573,8 @@ export const App: React.FC = () => {
 
       {modal === 'join' && (
         <JoinChatModal
-          onJoin={async (inviteCode) => {
-            const joined = await api.joinChat(inviteCode, user.id);
-            setChats((prev) => [joined, ...prev.filter((c) => c.id !== joined.id)]);
-            setActiveChatId(joined.id);
-          }}
+          currentHostUrl={remoteHostUrl}
+          onJoin={handleSmartJoin}
           onClose={() => setModal(null)}
         />
       )}

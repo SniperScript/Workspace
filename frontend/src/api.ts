@@ -4,9 +4,12 @@ import type {
   Artifact,
   Chat,
   ChatStatus,
+  FileTreeEntry,
+  GitOverview,
   Message,
   NetworkInfo,
   SettingsData,
+  TunnelState,
   UserProfile,
 } from './types';
 
@@ -14,9 +17,9 @@ function getBaseUrl(): string {
   return localStorage.getItem('workspace_server_url') || '';
 }
 
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const base = getBaseUrl().replace(/\/$/, '');
-  const res = await fetch(`${base}${path}`, {
+async function reqWithBase<T>(base: string, path: string, init?: RequestInit): Promise<T> {
+  const cleanBase = base.trim().replace(/\/$/, '');
+  const res = await fetch(`${cleanBase}${path}`, {
     headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
     ...init,
   });
@@ -24,7 +27,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     let detail = `HTTP ${res.status}`;
     try {
       const body = await res.json();
-      detail = body.detail || detail;
+      detail = body.detail || body.error || detail;
     } catch {
       // ignore
     }
@@ -33,15 +36,72 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+function req<T>(path: string, init?: RequestInit): Promise<T> {
+  return reqWithBase<T>(getBaseUrl(), path, init);
+}
+
+export function normalizeHostUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  // Default to http:// for LAN IP / hostname:port
+  return `http://${trimmed}`;
+}
+
+export function parseInviteInput(raw: string): { hostUrl: string; inviteCode: string } {
+  const text = raw.trim();
+  // Match URL with optional ?join=CODE or #join=CODE
+  const urlMatch = text.match(/https?:\/\/[^\s"'<>]+/i);
+  let hostUrl = '';
+  let inviteCode = '';
+
+  if (urlMatch) {
+    try {
+      const u = new URL(urlMatch[0]);
+      hostUrl = `${u.protocol}//${u.host}`;
+      const qJoin = u.searchParams.get('join');
+      if (qJoin) inviteCode = qJoin.trim().toUpperCase();
+    } catch {
+      // ignore
+    }
+  }
+
+  if (!inviteCode) {
+    const codeLabel = text.match(/(?:code|join)\s*[:=]\s*([A-Z0-9]{4,10})/i);
+    if (codeLabel) {
+      inviteCode = codeLabel[1].toUpperCase();
+    } else if (!urlMatch && /^[A-Z0-9]{4,10}$/i.test(text)) {
+      inviteCode = text.toUpperCase();
+    }
+  }
+  return { hostUrl, inviteCode };
+}
+
 export const api = {
   getBaseUrl,
   setBaseUrl: (url: string) => {
-    const clean = url.trim().replace(/\/$/, '');
+    const clean = normalizeHostUrl(url);
     if (clean) localStorage.setItem('workspace_server_url', clean);
     else localStorage.removeItem('workspace_server_url');
   },
+  checkHostHealth: async (hostUrl: string) => {
+    const base = normalizeHostUrl(hostUrl);
+    return reqWithBase<{ ok: boolean; port: number }>(base, '/api/health');
+  },
+  saveProfileAt: (hostUrl: string, payload: { id?: string; name: string }) =>
+    reqWithBase<UserProfile>(normalizeHostUrl(hostUrl), '/api/auth/profile', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  joinChatAt: (hostUrl: string, inviteCode: string, userId: string) =>
+    reqWithBase<Chat>(normalizeHostUrl(hostUrl), '/api/chats/join', {
+      method: 'POST',
+      body: JSON.stringify({ inviteCode, userId }),
+    }),
   health: () => req<{ ok: boolean; port: number }>('/api/health'),
   getNetwork: () => req<NetworkInfo>('/api/network'),
+  startTunnel: () => req<TunnelState>('/api/tunnel/start', { method: 'POST' }),
+  stopTunnel: () => req<TunnelState>('/api/tunnel/stop', { method: 'POST' }),
   getSettings: () => req<SettingsData>('/api/settings'),
   updateSettings: (payload: {
     geminiApiKey?: string;
@@ -70,7 +130,10 @@ export const api = {
       artifacts: Artifact[];
       status: ChatStatus;
     }>(`/api/chats/${encodeURIComponent(chatId)}`),
-  updateChat: (chatId: string, patch: { folderPath?: string; notes?: string; name?: string }) =>
+  updateChat: (
+    chatId: string,
+    patch: { folderPath?: string; notes?: string; name?: string; allowTeammateEdit?: boolean },
+  ) =>
     req<Chat>(`/api/chats/${encodeURIComponent(chatId)}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
@@ -105,6 +168,26 @@ export const api = {
       `/api/chats/${encodeURIComponent(chatId)}/sync`,
       { method: 'POST', body: JSON.stringify({ stashIfDirty }) },
     ),
+  listFiles: (chatId: string) =>
+    req<{ ok: boolean; root: string; branch: string; entries: FileTreeEntry[]; error?: string }>(
+      `/api/chats/${encodeURIComponent(chatId)}/files`,
+    ),
+  readFile: (chatId: string, relPath: string) =>
+    req<{ ok: boolean; path: string; content: string; size: number; error?: string }>(
+      `/api/chats/${encodeURIComponent(chatId)}/file?path=${encodeURIComponent(relPath)}`,
+    ),
+  saveFile: (chatId: string, payload: { path: string; content: string; editedByUserId: string }) =>
+    req<{ ok: boolean; pendingApproval: boolean; path?: string; diff?: string; message?: string }>(
+      `/api/chats/${encodeURIComponent(chatId)}/file`,
+      { method: 'PUT', body: JSON.stringify(payload) },
+    ),
+  getGitOverview: (chatId: string) =>
+    req<GitOverview>(`/api/chats/${encodeURIComponent(chatId)}/git`),
+  commitPush: (chatId: string, message: string) =>
+    req<{ ok: boolean; output: string }>(`/api/chats/${encodeURIComponent(chatId)}/git/commit`, {
+      method: 'POST',
+      body: JSON.stringify({ message }),
+    }),
   decideApproval: (
     chatId: string,
     approvalId: string,
@@ -120,7 +203,7 @@ export const api = {
 export function openSocket(userId: string): WebSocket {
   const custom = getBaseUrl();
   if (custom) {
-    const wsBase = custom.replace(/^http/i, 'ws');
+    const wsBase = custom.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
     return new WebSocket(`${wsBase}/ws?userId=${encodeURIComponent(userId)}`);
   }
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { FolderOpen, KeyRound, Sparkles, X } from 'lucide-react';
+import { FolderOpen, Globe, KeyRound, Sparkles, X } from 'lucide-react';
+import { parseInviteInput } from '../api';
 import type { AiModel, Chat, SettingsData } from '../types';
 
 const Modal: React.FC<{ title: string; onClose: () => void; children: React.ReactNode }> = ({
@@ -95,48 +96,100 @@ export const NewChatModal: React.FC<{
 };
 
 export const JoinChatModal: React.FC<{
-  onJoin: (inviteCode: string) => Promise<void>;
+  currentHostUrl: string;
+  onJoin: (payload: { hostUrl: string; inviteCode: string }) => Promise<void>;
   onClose: () => void;
-}> = ({ onJoin, onClose }) => {
+}> = ({ currentHostUrl, onJoin, onClose }) => {
+  const [pasteBox, setPasteBox] = useState('');
+  const [hostUrl, setHostUrl] = useState(currentHostUrl);
   const [code, setCode] = useState('');
   const [joining, setJoining] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleSmartPaste = (value: string) => {
+    setPasteBox(value);
+    const parsed = parseInviteInput(value);
+    if (parsed.hostUrl) setHostUrl(parsed.hostUrl);
+    if (parsed.inviteCode) setCode(parsed.inviteCode);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!code.trim()) return;
+    const cleanCode = code.trim().toUpperCase();
+    if (!cleanCode) return;
     setJoining(true);
+    setError('');
     try {
-      await onJoin(code.trim().toUpperCase());
+      await onJoin({ hostUrl: hostUrl.trim(), inviteCode: cleanCode });
       onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setJoining(false);
     }
   };
 
   return (
-    <Modal title="Join a Chat" onClose={onClose}>
+    <Modal title="Join a Friend's Chat" onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
         <div>
-          <label className="mb-1.5 block font-medium text-zinc-300">6-Character Invite Code</label>
+          <label className="mb-1.5 block font-medium text-zinc-300">
+            Paste Invite Link <span className="text-zinc-500">(fills Host &amp; Code automatically)</span>
+          </label>
           <input
             autoFocus
-            required
-            value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase())}
-            placeholder="e.g. K9P4M2"
-            className="w-full rounded-xl border border-white/[0.08] bg-[#050608] px-3 py-2.5 font-mono text-base tracking-widest text-white focus:border-violet-500/50 focus:outline-none"
+            value={pasteBox}
+            onChange={(e) => handleSmartPaste(e.target.value)}
+            placeholder="e.g. https://xxxx.lhr.life/?join=CHW682 or http://192.168.1.10:4848/?join=CHW682"
+            className="w-full rounded-xl border border-white/[0.08] bg-[#050608] px-3 py-2 font-mono text-xs text-zinc-200 focus:border-violet-500/50 focus:outline-none"
           />
         </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="sm:col-span-2">
+            <label className="mb-1 flex items-center gap-1 font-medium text-zinc-300">
+              <Globe className="h-3 w-3 text-emerald-400" />
+              Host Address (URL)
+            </label>
+            <input
+              value={hostUrl}
+              onChange={(e) => setHostUrl(e.target.value)}
+              placeholder="http://192.168.x.x:4848 or https://..."
+              className="w-full rounded-xl border border-white/[0.08] bg-[#050608] px-3 py-2 font-mono text-xs text-white focus:border-violet-500/50 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block font-medium text-zinc-300">Invite Code</label>
+            <input
+              required
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              placeholder="CHW682"
+              className="w-full rounded-xl border border-white/[0.08] bg-[#050608] px-3 py-2 font-mono text-sm tracking-widest text-white focus:border-violet-500/50 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <p className="text-[11px] leading-relaxed text-zinc-500">
+          Joining from another PC? Enter your friend&apos;s Host URL (from their <strong>Invite &amp; Info</strong> panel). If you&apos;re on different Wi-Fi networks, ask them to click <strong>Go Public</strong> first.
+        </p>
+
+        {error && (
+          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-2.5 text-[11px] text-rose-200">
+            {error}
+          </div>
+        )}
+
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="rounded-xl px-3.5 py-2 text-zinc-400 hover:bg-white/[0.05]">
             Cancel
           </button>
           <button
             type="submit"
-            disabled={joining}
+            disabled={joining || !code.trim()}
             className="rounded-xl bg-emerald-500 px-4 py-2 font-semibold text-black hover:bg-emerald-400 disabled:opacity-50"
           >
-            Join Chat
+            {joining ? 'Connecting...' : 'Join Chat'}
           </button>
         </div>
       </form>
