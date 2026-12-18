@@ -1,0 +1,114 @@
+export interface UserProfile {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
+export interface AiModel {
+  id: string;
+  provider: 'gemini' | 'ollama' | 'openai';
+  model: string;
+  label: string;
+  mention: string;
+  ready: boolean;
+  note?: string;
+}
+
+export interface Chat {
+  id: string;
+  name: string;
+  inviteCode: string;
+  leaderUserId: string;
+  leaderName: string;
+  members: string[];
+  memberProfiles: UserProfile[];
+  aiModels: AiModel[];
+  folderPath: string;
+  repoUrl: string;
+  branchName: string;
+  notes: string;
+  messageCount: number;
+  lastMessagePreview: string;
+  lastActivityAt: string;
+  createdAt: string;
+}
+
+export interface ToolEvent {
+  tool: string;
+  ok: boolean;
+  artifactId?: string | null;
+  preview?: string;
+}
+
+export interface Message {
+  id: string;
+  chatId: string;
+  senderType: 'human' | 'ai' | 'system';
+  senderId?: string | null;
+  senderName: string;
+  modelId?: string | null;
+  content: string;
+  thoughts?: string;
+  toolEvents?: ToolEvent[];
+  replyToId?: string | null;
+  createdAt: string;
+}
+
+export interface Approval {
+  id: string;
+  chatId: string;
+  targetUserId: string;
+  targetName: string;
+  triggeredByName: string;
+  modelLabel: string;
+  toolName: string;
+  toolArgs: Record<string, unknown>;
+  previewDiff: string;
+  status: 'pending' | 'approved' | 'denied';
+  createdAt: string;
+  decidedAt?: string | null;
+}
+
+export interface Artifact {
+  id: string;
+  chatId: string;
+  kind: 'diff' | 'terminal' | 'file';
+  title: string;
+  content: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface ChatStatus {
+  state: 'idle' | 'thinking' | 'tool_call' | 'waiting_approval';
+  detail: string;
+}
+
+export interface SettingsData {
+  geminiConfigured: boolean;
+  geminiApiKeyMasked: string;
+  ollamaUrl: string;
+  openaiConfigured: boolean;
+  openaiBaseUrl: string;
+  openaiApiKeyMasked: string;
+  openaiModel: string;
+}
+
+export interface NetworkInfo {
+  port: number;
+  localUrl: string;
+  lanUrls: string[];
+  onlineUserIds: string[];
+}
+
+export interface DesktopBridge {
+  isDesktop: boolean;
+  platform: string;
+  pickFolder: () => Promise<string | null>;
+}
+
+declare global {
+  interface Window {
+    workspaceDesktop?: DesktopBridge;
+  }
+}

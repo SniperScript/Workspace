@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { EmbeddedWorkspaceHub } = require('../desktop/engine/hub.js');
+const executor = require('../desktop/engine/executor.js');
+
+test('workspace jail blocks traversal and reads real files safely', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-jail-'));
+  fs.writeFileSync(path.join(dir, 'notes.txt'), 'real content\n', 'utf8');
+
+  const blocked = executor.executeTool(dir, '', 'read_file', { path: '../../etc/passwd' });
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.output, /Workspace Jail/);
+
+  const ok = executor.executeTool(dir, '', 'read_file', { path: 'notes.txt' });
+  assert.equal(ok.ok, true);
+  assert.match(ok.output, /real content/);
+});
+
+test('human-to-human chat -> add AI later -> AI receives full history & enforces owner approval', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-data-'));
+  const projectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-proj-'));
+  fs.writeFileSync(path.join(projectDir, 'index.js'), 'console.log("v1");\n', 'utf8');
+
+  // Local OpenAI-compatible HTTP endpoint to verify exact prompt history & tool loop over real HTTP
+  let capturedMessages = null;
+  let callCount = 0;
+  const llmServer = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => {
+      const body = JSON.parse(raw);
+      callCount += 1;
+      if (callCount === 1) {
+        capturedMessages = body.messages;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  role: 'assistant',
+                  tool_calls: [
+                    {
+                      id: 'tc_1',
+                      type: 'function',
+                      function: {
+                        name: 'write_file',
+                        arguments: JSON.stringify({ path: 'plan.txt', content: 'Build login page\n' }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+        );
+      } else {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            choices: [{ message: { role: 'assistant', content: 'Created plan.txt based on your full chat.' } }],
+          }),
+        );
+      }
+    });
+  });
+
+  await new Promise((r) => llmServer.listen(0, '127.0.0.1', r));
+  const llmPort = llmServer.address().port;
+
+  const hub = new EmbeddedWorkspaceHub({ port: 0, dataDir });
+  const port = await hub.start();
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Starts completely clean — zero fake seeded users/chats
+    const initialChats = await (await fetch(`${base}/api/chats`)).json();
+    assert.equal(initialChats.length, 0);
+
+    // 2. Two real humans create profiles
+    const rhea = await (
+      await fetch(`${base}/api/auth/profile`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Rhea' }),
+      })
+    ).json();
+    const dev = await (
+      await fetch(`${base}/api/auth/profile`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Dev' }),
+      })
+    ).json();
+
+    // 3. Rhea starts a human-only chat linked to projectDir; Dev joins via invite code
+    const chat = await (
+      await fetch(`${base}/api/chats`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Launch Plan', creatorUserId: rhea.id, folderPath: projectDir }),
+      })
+    ).json();
+    assert.equal(chat.aiModels.length, 0);
+
+    const joined = await (
+      await fetch(`${base}/api/chats/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ inviteCode: chat.inviteCode, userId: dev.id }),
+      })
+    ).json();
+    assert.equal(joined.members.length, 2);
+
+    // 4. Humans discuss freely (no AI triggered)
+    const m1 = await (
+      await fetch(`${base}/api/chats/${chat.id}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ senderId: rhea.id, content: 'Let us build the login page first.' }),
+      })
+    ).json();
+    assert.equal(m1.aiTriggered, false);
+
+    await fetch(`${base}/api/chats/${chat.id}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ senderId: dev.id, content: 'Agreed — write that into plan.txt!' }),
+    });
+
+    // 5. Configure real OpenAI-compatible provider & add AI later with readHistoryAndAct=true
+    await fetch(`${base}/api/settings`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        openaiBaseUrl: `http://127.0.0.1:${llmPort}`,
+        openaiModel: 'local-coder',
+      }),
+    });
+
+    await fetch(`${base}/api/chats/${chat.id}/ai`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        modelId: 'openai:local-coder',
+        addedByUserId: dev.id,
+        readHistoryAndAct: true,
+      }),
+    });
+
+    // Wait for pending write_file approval to be created
+    let approval = null;
+    for (let i = 0; i < 40; i += 1) {
+      const bundle = await (await fetch(`${base}/api/chats/${chat.id}`)).json();
+      approval = bundle.approvals.find((a) => a.status === 'pending');
+      if (approval) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.ok(approval, 'Expected pending write_file approval');
+
+    // Verify AI received the ENTIRE human conversation from Message #1!
+    const historyBlob = JSON.stringify(capturedMessages);
+    assert.match(historyBlob, /Let us build the login page first/);
+    assert.match(historyBlob, /Agreed — write that into plan\.txt/);
+
+    // Non-owner (Dev) MUST get 403 trying to approve on Rhea's folder
+    const forbidden = await fetch(`${base}/api/chats/${chat.id}/approvals/${approval.id}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: 'approved', decidedByUserId: dev.id }),
+    });
+    assert.equal(forbidden.status, 403);
+
+    // Owner (Rhea) approves -> file is written on disk & AI replies
+    const approved = await fetch(`${base}/api/chats/${chat.id}/approvals/${approval.id}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: 'approved', decidedByUserId: rhea.id }),
+    });
+    assert.equal(approved.status, 200);
+
+    for (let i = 0; i < 40; i += 1) {
+      if (fs.existsSync(path.join(projectDir, 'plan.txt'))) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.equal(fs.readFileSync(path.join(projectDir, 'plan.txt'), 'utf8'), 'Build login page\n');
+  } finally {
+    await hub.stop();
+    llmServer.close();
+  }
+});

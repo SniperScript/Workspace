@@ -1,0 +1,44 @@
+{
+  "name": "workspace-desktop",
+  "productName": "Workspace",
+  "version": "1.0.0",
+  "description": "Self-contained Linux Desktop App for Human + AI Coding Group Chats",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron . --no-sandbox",
+    "dev": "WORKSPACE_DEV_URL=http://localhost:5173 electron . --no-sandbox",
+    "server": "node standalone.js",
+    "package:appimage": "electron-builder --linux AppImage",
+    "package:linux": "electron-builder --linux AppImage rpm"
+  },
+  "dependencies": {
+    "diff": "^7.0.0",
+    "ws": "^8.18.0"
+  },
+  "build": {
+    "appId": "dev.winterbreak.workspace",
+    "productName": "Workspace",
+    "directories": {
+      "output": "dist-linux"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "standalone.js",
+      "engine/**/*",
+      "web/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "linux": {
+      "target": ["AppImage", "rpm"],
+      "category": "Development",
+      "icon": "assets/icon.png",
+      "maintainer": "Workspace"
+    }
+  },
+  "devDependencies": {
+    "electron": "^34.2.0",
+    "electron-builder": "^25.1.8"
+  }
+}
