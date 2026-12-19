@@ -17,12 +17,15 @@ import type {
   UserProfile,
 } from './types';
 
-function readUrlJoinCode(): string {
+function readUrlJoinParams(): { code: string; secret: string } {
   try {
     const params = new URLSearchParams(window.location.search);
-    return (params.get('join') || '').trim().toUpperCase();
+    return {
+      code: (params.get('join') || '').trim().toUpperCase(),
+      secret: (params.get('s') || '').trim(),
+    };
   } catch {
-    return '';
+    return { code: '', secret: '' };
   }
 }
 
@@ -37,7 +40,9 @@ export const App: React.FC = () => {
   });
 
   const [remoteHostUrl, setRemoteHostUrl] = useState<string>(() => api.getBaseUrl());
-  const [pendingUrlJoinCode, setPendingUrlJoinCode] = useState<string>(() => readUrlJoinCode());
+  const [pendingUrlJoin, setPendingUrlJoin] = useState<{ code: string; secret: string }>(() =>
+    readUrlJoinParams(),
+  );
 
   // First-run setup form
   const [nameInput, setNameInput] = useState('');
@@ -56,11 +61,17 @@ export const App: React.FC = () => {
   const [network, setNetwork] = useState<NetworkInfo | null>(null);
   const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
 
-  // Sliding UI Layout State
+  // Resizable & Full-Screen Sliding Layout State
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [activePanelTab, setActivePanelTab] = useState<PanelTab>('code');
-  const [panelWide, setPanelWide] = useState(false);
+  const [panelFullScreen, setPanelFullScreen] = useState(false);
+  const [panelWidthPct, setPanelWidthPct] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('workspace_panel_width'));
+    return saved >= 30 && saved <= 80 ? saved : 52;
+  });
+  const [isDraggingResize, setIsDraggingResize] = useState(false);
+
   const [highlightedArtifactId, setHighlightedArtifactId] = useState<string | null>(null);
   const [draftAppend, setDraftAppend] = useState('');
   const [lastSavedFileEvent, setLastSavedFileEvent] = useState<{
@@ -85,6 +96,42 @@ export const App: React.FC = () => {
     setErrorToast(msg);
     setTimeout(() => setErrorToast((cur) => (cur === msg ? null : cur)), 5500);
   };
+
+  // Drag-to-resize mouse listeners
+  useEffect(() => {
+    if (!isDraggingResize) return;
+    const onMove = (e: MouseEvent) => {
+      const pct = ((window.innerWidth - e.clientX) / window.innerWidth) * 100;
+      const clamped = Math.min(82, Math.max(30, pct));
+      setPanelWidthPct(clamped);
+      localStorage.setItem('workspace_panel_width', String(Math.round(clamped)));
+    };
+    const onUp = () => setIsDraggingResize(false);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [isDraggingResize]);
+
+  // Handy VS Code-like keyboard shortcuts (Ctrl+B sidebar, Ctrl+E code editor, Esc exit fullscreen)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        setSidebarCollapsed((v) => !v);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e' && activeChatIdRef.current) {
+        e.preventDefault();
+        setActivePanelTab('code');
+        setPanelOpen((v) => !v);
+      } else if (e.key === 'Escape' && panelFullScreen) {
+        setPanelFullScreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [panelFullScreen]);
 
   const refreshData = useCallback(async (u: UserProfile, preferredChatId?: string) => {
     try {
@@ -113,7 +160,6 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  // Re-verify profile & handle ?join=CODE auto-join on startup
   useEffect(() => {
     if (!user) return;
     api
@@ -122,14 +168,14 @@ export const App: React.FC = () => {
         setUser(verified);
         localStorage.setItem('workspace_profile', JSON.stringify(verified));
         let joinedId: string | undefined;
-        if (pendingUrlJoinCode) {
+        if (pendingUrlJoin.code) {
           try {
-            const joined = await api.joinChat(pendingUrlJoinCode, verified.id);
+            const joined = await api.joinChat(pendingUrlJoin.code, verified.id, pendingUrlJoin.secret);
             joinedId = joined.id;
-          } catch {
-            // ignore invalid code in URL
+          } catch (err) {
+            showError(err);
           } finally {
-            setPendingUrlJoinCode('');
+            setPendingUrlJoin({ code: '', secret: '' });
             window.history.replaceState({}, '', window.location.pathname);
           }
         }
@@ -138,7 +184,6 @@ export const App: React.FC = () => {
       .catch(showError);
   }, [remoteHostUrl]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Load active chat messages/approvals/artifacts
   useEffect(() => {
     if (!activeChatId) return;
     let cancelled = false;
@@ -158,7 +203,6 @@ export const App: React.FC = () => {
     };
   }, [activeChatId, remoteHostUrl]);
 
-  // Realtime WebSocket
   useEffect(() => {
     if (!user) return;
     const ws = openSocket(user.id);
@@ -242,14 +286,14 @@ export const App: React.FC = () => {
       setUser(created);
 
       let joinedId: string | undefined;
-      if (pendingUrlJoinCode) {
+      if (pendingUrlJoin.code) {
         try {
-          const joined = await api.joinChat(pendingUrlJoinCode, created.id);
+          const joined = await api.joinChat(pendingUrlJoin.code, created.id, pendingUrlJoin.secret);
           joinedId = joined.id;
         } catch (err) {
           showError(err);
         } finally {
-          setPendingUrlJoinCode('');
+          setPendingUrlJoin({ code: '', secret: '' });
           window.history.replaceState({}, '', window.location.pathname);
         }
       }
@@ -259,29 +303,32 @@ export const App: React.FC = () => {
     }
   };
 
-  // Multi-Host Smart Join (works Linux <-> Windows, same Wi-Fi OR Public Tunnel!)
-  const handleSmartJoin = async ({ hostUrl, inviteCode }: { hostUrl: string; inviteCode: string }) => {
+  const handleSmartJoin = async ({
+    hostUrl,
+    inviteCode,
+    joinSecret,
+  }: {
+    hostUrl: string;
+    inviteCode: string;
+    joinSecret: string;
+  }) => {
     if (!user) return;
     const normalized = normalizeHostUrl(hostUrl);
     const targetBase = normalized || api.getBaseUrl();
 
-    // 1. Verify target host is reachable
     try {
       await api.checkHostHealth(targetBase);
     } catch {
       throw new Error(
         targetBase
-          ? `Could not reach ${targetBase}. Make sure your friend's Workspace is open — if you're on different Wi-Fi networks, ask them to click "Go Public" in Invite & Info.`
+          ? `Could not reach ${targetBase}. Ask your friend to click "Go Public" in Invite & Info and send you a fresh Secure Token.`
           : 'Could not reach local Workspace server.',
       );
     }
 
-    // 2. Ensure our real profile exists on the target host
     const hostProfile = await api.saveProfileAt(targetBase, { name: user.name });
-    // 3. Join the chat on that host
-    const joinedChat = await api.joinChatAt(targetBase, inviteCode, hostProfile.id);
+    const joinedChat = await api.joinChatAt(targetBase, inviteCode, hostProfile.id, joinSecret);
 
-    // 4. Switch app connection to that host cleanly
     api.setBaseUrl(targetBase);
     localStorage.setItem('workspace_profile', JSON.stringify(hostProfile));
     setUser(hostProfile);
@@ -306,14 +353,12 @@ export const App: React.FC = () => {
   const handleOpenPanelTab = (tab: PanelTab) => {
     if (panelOpen && activePanelTab === tab) {
       setPanelOpen(false);
+      setPanelFullScreen(false);
       return;
     }
     setActivePanelTab(tab);
     setPanelOpen(true);
-    // Auto-collapse left sidebar into sleek icon rail when opening Code Editor for maximum room!
-    if (tab === 'code') {
-      setSidebarCollapsed(true);
-    }
+    if (tab === 'code') setSidebarCollapsed(true);
   };
 
   if (!user) {
@@ -330,9 +375,7 @@ export const App: React.FC = () => {
             <div>
               <h1 className="text-base font-semibold text-white">Workspace</h1>
               <p className="text-xs text-zinc-500">
-                {pendingUrlJoinCode
-                  ? `Joining chat (${pendingUrlJoinCode})`
-                  : 'Human + AI Coding Chat'}
+                {pendingUrlJoin.code ? `Joining chat (${pendingUrlJoin.code})` : 'Human + AI Coding Chat'}
               </p>
             </div>
           </div>
@@ -351,7 +394,7 @@ export const App: React.FC = () => {
             />
           </div>
 
-          {!pendingUrlJoinCode && (
+          {!pendingUrlJoin.code && (
             <div>
               <button
                 type="button"
@@ -364,7 +407,7 @@ export const App: React.FC = () => {
                 <input
                   value={hostUrlInput}
                   onChange={(e) => setHostUrlInput(e.target.value)}
-                  placeholder="http://192.168.1.25:4848 or https://..."
+                  placeholder="https://xxxx.loca.lt or http://192.168.x.x:4848"
                   className="mt-2 w-full rounded-xl border border-white/[0.08] bg-[#050608] px-3 py-2 font-mono text-xs text-zinc-200 focus:border-violet-500/50 focus:outline-none"
                 />
               )}
@@ -381,7 +424,7 @@ export const App: React.FC = () => {
             type="submit"
             className="w-full rounded-xl bg-violet-600 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-500"
           >
-            {pendingUrlJoinCode ? 'Join Chat' : 'Continue'}
+            {pendingUrlJoin.code ? 'Join Chat' : 'Continue'}
           </button>
         </form>
       </div>
@@ -389,7 +432,11 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#050608] text-zinc-100">
+    <div
+      className={`flex h-screen w-screen flex-col overflow-hidden bg-[#050608] text-zinc-100 ${
+        isDraggingResize ? 'select-none cursor-col-resize' : ''
+      }`}
+    >
       {errorToast && (
         <div className="border-b border-rose-500/30 bg-rose-500/15 px-4 py-1.5 text-center text-xs text-rose-200">
           {errorToast}
@@ -467,6 +514,15 @@ export const App: React.FC = () => {
               }}
             />
 
+            {/* Smooth Drag-to-Resize Handle */}
+            {panelOpen && !panelFullScreen && (
+              <div
+                onMouseDown={() => setIsDraggingResize(true)}
+                title="Drag to resize Chat / Code split"
+                className="w-1.5 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-violet-500/40 active:bg-violet-500/60"
+              />
+            )}
+
             {panelOpen && (
               <WorkspacePanel
                 user={user}
@@ -474,15 +530,19 @@ export const App: React.FC = () => {
                 artifacts={artifacts}
                 network={network}
                 activeTab={activePanelTab}
-                wideMode={panelWide}
+                fullScreen={panelFullScreen}
+                widthPercent={panelWidthPct}
                 highlightedArtifactId={highlightedArtifactId}
                 lastSavedFileEvent={lastSavedFileEvent}
                 onChangeTab={(tab) => {
                   setActivePanelTab(tab);
                   if (tab === 'code') setSidebarCollapsed(true);
                 }}
-                onToggleWide={() => setPanelWide((v) => !v)}
-                onClose={() => setPanelOpen(false)}
+                onToggleFullScreen={() => setPanelFullScreen((v) => !v)}
+                onClose={() => {
+                  setPanelOpen(false);
+                  setPanelFullScreen(false);
+                }}
                 onPickFolder={async (manualPath) => {
                   try {
                     const folderPath =
@@ -512,8 +572,8 @@ export const App: React.FC = () => {
                   const updated = await api.removeAiFromChat(activeChat.id, modelId);
                   setChats((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
                 }}
-                onStartTunnel={async () => {
-                  const st = await api.startTunnel();
+                onStartTunnel={async (provider) => {
+                  const st = await api.startTunnel(provider);
                   setNetwork((prev) =>
                     prev ? { ...prev, publicUrl: st.publicUrl, tunnel: st } : prev,
                   );
@@ -526,8 +586,13 @@ export const App: React.FC = () => {
                   );
                   return st;
                 }}
+                onRotateInvite={async () => {
+                  const updated = await api.rotateInvite(activeChat.id);
+                  setChats((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+                }}
                 onMentionFileInChat={(filePath) => {
                   setDraftAppend(`\`${filePath}\``);
+                  if (panelFullScreen) setPanelFullScreen(false);
                 }}
               />
             )}
@@ -539,7 +604,7 @@ export const App: React.FC = () => {
             </div>
             <h2 className="text-sm font-semibold text-zinc-200">No chat selected</h2>
             <p className="mt-1 max-w-xs text-xs leading-relaxed text-zinc-500">
-              Start a human-to-human chat with your friends or join an existing chat with an invite link.
+              Start a human-to-human chat with your friends or join an existing chat with a Secure Token.
             </p>
             <div className="mt-4 flex gap-2">
               <button
@@ -562,8 +627,13 @@ export const App: React.FC = () => {
       {/* Modals */}
       {modal === 'new-chat' && (
         <NewChatModal
-          onCreate={async ({ name, folderPath }) => {
-            const created = await api.createChat({ name, creatorUserId: user.id, folderPath });
+          onCreate={async ({ name, folderPath, department }) => {
+            const created = await api.createChat({
+              name,
+              creatorUserId: user.id,
+              folderPath,
+              department,
+            });
             setChats((prev) => [created, ...prev.filter((c) => c.id !== created.id)]);
             setActiveChatId(created.id);
           }}

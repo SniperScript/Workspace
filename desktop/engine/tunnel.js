@@ -1,4 +1,5 @@
 const { spawn, execFileSync } = require('child_process');
+const localtunnel = require('localtunnel');
 
 function hasBinary(name) {
   try {
@@ -10,13 +11,35 @@ function hasBinary(name) {
   }
 }
 
+async function verifyUrlReachable(baseUrl, retries = 4) {
+  const clean = baseUrl.replace(/\/$/, '');
+  for (let i = 0; i < retries; i += 1) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 4000);
+      const res = await fetch(`${clean}/api/health`, {
+        headers: { 'bypass-tunnel-reminder': 'true' },
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      if (res.ok) return true;
+    } catch {
+      // retry after short delay
+    }
+    await new Promise((r) => setTimeout(r, 1200));
+  }
+  return false;
+}
+
 class TunnelManager {
   constructor() {
+    this.ltInstance = null;
     this.proc = null;
     this.state = {
       status: 'stopped', // stopped | starting | running | error
       publicUrl: '',
       provider: '',
+      verified: false,
       error: '',
     };
   }
@@ -26,6 +49,14 @@ class TunnelManager {
   }
 
   stop() {
+    if (this.ltInstance) {
+      try {
+        this.ltInstance.close();
+      } catch {
+        // ignore
+      }
+      this.ltInstance = null;
+    }
     if (this.proc) {
       try {
         this.proc.kill('SIGTERM');
@@ -34,66 +65,81 @@ class TunnelManager {
       }
       this.proc = null;
     }
-    this.state = { status: 'stopped', publicUrl: '', provider: '', error: '' };
+    this.state = { status: 'stopped', publicUrl: '', provider: '', verified: false, error: '' };
     return this.getState();
   }
 
-  start(port, onUpdate) {
-    if (this.proc && this.state.status === 'running' && this.state.publicUrl) {
-      return Promise.resolve(this.getState());
+  async start(port, onUpdate, preferredProvider = 'auto') {
+    if (this.state.status === 'running' && this.state.publicUrl) {
+      return this.getState();
     }
     this.stop();
 
-    const useCloudflared = hasBinary('cloudflared');
-    const useSsh = hasBinary('ssh');
-
-    if (!useCloudflared && !useSsh) {
-      this.state = {
-        status: 'error',
-        publicUrl: '',
-        provider: '',
-        error: 'Neither cloudflared nor ssh is available on this machine to open a public tunnel.',
-      };
+    const notify = () => {
       if (onUpdate) onUpdate(this.getState());
-      return Promise.resolve(this.getState());
-    }
-
-    this.state = {
-      status: 'starting',
-      publicUrl: '',
-      provider: useCloudflared ? 'cloudflared' : 'localhost.run (ssh)',
-      error: '',
     };
-    if (onUpdate) onUpdate(this.getState());
 
-    return new Promise((resolve) => {
-      let settled = false;
-      const finish = () => {
-        if (!settled) {
-          settled = true;
-          resolve(this.getState());
-        }
-      };
+    const order =
+      preferredProvider === 'cloudflared'
+        ? ['cloudflared', 'localtunnel', 'localhost.run']
+        : preferredProvider === 'localhost.run'
+          ? ['localhost.run', 'localtunnel']
+          : ['localtunnel', 'cloudflared', 'localhost.run'];
 
-      const timeout = setTimeout(() => {
-        if (this.state.status === 'starting') {
-          this.state = {
-            ...this.state,
-            status: 'error',
-            error: 'Timed out waiting for public tunnel URL. Check internet connection or try again.',
-          };
+    let lastError = 'Could not open a public tunnel.';
+
+    for (const provider of order) {
+      if (provider === 'localtunnel') {
+        this.state = { status: 'starting', publicUrl: '', provider: 'localtunnel', verified: false, error: '' };
+        notify();
+        try {
+          const tunnel = await localtunnel({ port });
+          this.ltInstance = tunnel;
+          tunnel.on('close', () => {
+            if (this.ltInstance === tunnel) {
+              this.ltInstance = null;
+              this.state = { status: 'stopped', publicUrl: '', provider: '', verified: false, error: '' };
+              notify();
+            }
+          });
+          tunnel.on('error', (err) => {
+            lastError = String(err.message || err);
+          });
+
+          const ok = await verifyUrlReachable(tunnel.url, 3);
+          if (ok) {
+            this.state = {
+              status: 'running',
+              publicUrl: tunnel.url,
+              provider: 'localtunnel',
+              verified: true,
+              error: '',
+            };
+            notify();
+            return this.getState();
+          }
+          lastError = `localtunnel opened ${tunnel.url} but health verification failed.`;
           this.stop();
-          this.state.status = 'error';
-          this.state.error = 'Timed out opening public tunnel.';
-          if (onUpdate) onUpdate(this.getState());
-          finish();
+        } catch (err) {
+          lastError = `localtunnel error: ${err.message || err}`;
+          this.stop();
         }
-      }, 20000);
-
-      const bin = useCloudflared ? 'cloudflared' : 'ssh';
-      const args = useCloudflared
-        ? ['tunnel', '--url', `http://127.0.0.1:${port}`, '--no-autoupdate']
-        : [
+      } else if (provider === 'cloudflared' && hasBinary('cloudflared')) {
+        const res = await this._startSpawnTunnel(
+          'cloudflared',
+          'cloudflared',
+          ['tunnel', '--url', `http://127.0.0.1:${port}`, '--no-autoupdate'],
+          /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i,
+          notify,
+        );
+        if (res.ok) return this.getState();
+        lastError = res.error;
+      } else if (provider === 'localhost.run' && hasBinary('ssh')) {
+        // Strict regex: only match *.lhr.life (supports *.app.lhr.life), never admin.localhost.run
+        const res = await this._startSpawnTunnel(
+          'localhost.run',
+          'ssh',
+          [
             '-o',
             'StrictHostKeyChecking=no',
             '-o',
@@ -105,57 +151,90 @@ class TunnelManager {
             '-R',
             `80:127.0.0.1:${port}`,
             'nokey@localhost.run',
-          ];
+          ],
+          /https:\/\/[a-z0-9.-]+\.lhr\.life/i,
+          notify,
+        );
+        if (res.ok) return this.getState();
+        lastError = res.error;
+      }
+    }
+
+    this.state = {
+      status: 'error',
+      publicUrl: '',
+      provider: '',
+      verified: false,
+      error: lastError,
+    };
+    notify();
+    return this.getState();
+  }
+
+  _startSpawnTunnel(providerName, bin, args, urlRegex, notify) {
+    this.state = { status: 'starting', publicUrl: '', provider: providerName, verified: false, error: '' };
+    notify();
+
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (result) => {
+        if (!settled) {
+          settled = true;
+          resolve(result);
+        }
+      };
 
       const proc = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
       this.proc = proc;
 
-      const urlRegex = useCloudflared
-        ? /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i
-        : /https:\/\/[a-z0-9-]+\.(?:lhr\.life|localhost\.run)/i;
+      const timeout = setTimeout(() => {
+        this.stop();
+        done({ ok: false, error: `${providerName} timed out.` });
+      }, 15000);
 
-      const handleChunk = (buf) => {
-        const text = String(buf);
-        const match = text.match(urlRegex);
-        if (match && !this.state.publicUrl) {
+      let foundUrl = '';
+      const onChunk = async (buf) => {
+        if (foundUrl) return;
+        const match = String(buf).match(urlRegex);
+        if (match) {
+          foundUrl = match[0];
           clearTimeout(timeout);
-          this.state = {
-            status: 'running',
-            publicUrl: match[0],
-            provider: useCloudflared ? 'cloudflared' : 'localhost.run',
-            error: '',
-          };
-          if (onUpdate) onUpdate(this.getState());
-          finish();
+          const reachable = await verifyUrlReachable(foundUrl, 4);
+          if (reachable) {
+            this.state = {
+              status: 'running',
+              publicUrl: foundUrl,
+              provider: providerName,
+              verified: true,
+              error: '',
+            };
+            notify();
+            done({ ok: true });
+          } else {
+            this.stop();
+            done({
+              ok: false,
+              error: `${providerName} (${foundUrl}) is unreachable from your network (DNS blocked/timeout).`,
+            });
+          }
         }
       };
 
-      proc.stdout.on('data', handleChunk);
-      proc.stderr.on('data', handleChunk);
-
+      proc.stdout.on('data', onChunk);
+      proc.stderr.on('data', onChunk);
       proc.on('error', (err) => {
         clearTimeout(timeout);
-        this.proc = null;
-        this.state = { status: 'error', publicUrl: '', provider: '', error: String(err.message || err) };
-        if (onUpdate) onUpdate(this.getState());
-        finish();
+        this.stop();
+        done({ ok: false, error: String(err.message || err) });
       });
-
       proc.on('exit', (code) => {
         clearTimeout(timeout);
         if (this.proc === proc) this.proc = null;
-        if (this.state.status === 'starting') {
-          this.state = {
-            status: 'error',
-            publicUrl: '',
-            provider: '',
-            error: `Tunnel process exited (code ${code ?? 'unknown'}).`,
-          };
-          if (onUpdate) onUpdate(this.getState());
-          finish();
+        if (!settled) {
+          done({ ok: false, error: `${providerName} exited (code ${code ?? 'unknown'}).` });
         } else if (this.state.status === 'running') {
-          this.state = { status: 'stopped', publicUrl: '', provider: '', error: '' };
-          if (onUpdate) onUpdate(this.getState());
+          this.state = { status: 'stopped', publicUrl: '', provider: '', verified: false, error: '' };
+          notify();
         }
       });
     });

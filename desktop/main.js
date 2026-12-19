@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, session, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { EmbeddedWorkspaceHub } = require('./engine/hub');
@@ -64,6 +64,16 @@ ipcMain.handle('workspace:pick-folder', async () => {
 });
 
 app.whenReady().then(async () => {
+  // Automatically attach bypass-tunnel-reminder for localtunnel HTTPS + WSS connections
+  // so Electron desktop apps on Linux/Windows connect smoothly without any interstitial page
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: ['https://*.loca.lt/*', 'wss://*.loca.lt/*'] },
+    (details, callback) => {
+      details.requestHeaders['bypass-tunnel-reminder'] = 'true';
+      callback({ requestHeaders: details.requestHeaders });
+    },
+  );
+
   const port = await startEmbeddedHub();
   createWindow(port);
 

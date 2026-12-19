@@ -60,7 +60,8 @@ function sendJson(res, status, data) {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, bypass-tunnel-reminder',
+    'Access-Control-Allow-Private-Network': 'true',
   });
   res.end(payload);
 }
@@ -244,16 +245,18 @@ class EmbeddedWorkspaceHub {
       if (exact) return exact;
     }
     const lower = String(text || '').toLowerCase();
-    // Longest mention first so @gemini-pro matches before @gemini
+    // Strict @mention matching: only respond when explicitly mentioned!
     const sorted = [...chat.aiModels].sort((a, b) => (b.mention || '').length - (a.mention || '').length);
     for (const m of sorted) {
       const mention = (m.mention || '').toLowerCase();
       if (mention && new RegExp(`(?:^|\\s)${mention.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\b|$)`).test(lower)) {
         return m;
       }
-    }
-    if (/(?:^|\s)@ai(?:\b|$)/.test(lower)) {
-      return chat.aiModels[0];
+      // Also accept provider shorthand like @gpt or @openai for ChatGPT, @anthropic for Claude, @r1 for DeepSeek R1
+      if (m.provider === 'chatgpt' && /(?:^|\s)@(?:gpt|openai)(?:\b|$)/.test(lower)) return m;
+      if (m.provider === 'claude' && /(?:^|\s)@anthropic(?:\b|$)/.test(lower)) return m;
+      if (m.model === 'deepseek-reasoner' && /(?:^|\s)@r1(?:\b|$)/.test(lower)) return m;
+      if (m.model === 'agy' && /(?:^|\s)@agy(?:\b|$)/.test(lower)) return m;
     }
     return null;
   }
@@ -266,7 +269,8 @@ class EmbeddedWorkspaceHub {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type',
+        'Access-Control-Allow-Headers': 'Content-Type, bypass-tunnel-reminder',
+        'Access-Control-Allow-Private-Network': 'true',
       });
       res.end();
       return;
@@ -290,9 +294,14 @@ class EmbeddedWorkspaceHub {
       }
 
       if (method === 'POST' && pathname === '/api/tunnel/start') {
-        const state = await this.tunnel.start(this.port, (updated) => {
-          this.broadcast({ type: 'tunnel_update', tunnel: updated });
-        });
+        const body = await readJsonBody(req);
+        const state = await this.tunnel.start(
+          this.port,
+          (updated) => {
+            this.broadcast({ type: 'tunnel_update', tunnel: updated });
+          },
+          body.provider || 'auto',
+        );
         this.broadcast({ type: 'tunnel_update', tunnel: state });
         return sendJson(res, 200, state);
       }
@@ -337,7 +346,7 @@ class EmbeddedWorkspaceHub {
 
       if (method === 'POST' && pathname === '/api/chats/join') {
         const body = await readJsonBody(req);
-        const chat = this.store.joinChatByCode(body.inviteCode, body.userId);
+        const chat = this.store.joinChatByCode(body.inviteCode, body.userId, body.joinSecret || '');
         if (!chat) return sendJson(res, 404, { detail: 'No chat found with that invite code.' });
         const user = this.store.getUser(body.userId);
         const sysMsg = this.store.addMessage(chat.id, {
@@ -449,6 +458,12 @@ class EmbeddedWorkspaceHub {
           return sendJson(res, 200, updated);
         }
 
+        if (method === 'POST' && sub === 'rotate-invite') {
+          const updated = this.store.rotateInvite(chatId);
+          this.broadcast({ type: 'chat_updated', chat: updated });
+          return sendJson(res, 200, updated);
+        }
+
         if (method === 'POST' && sub === 'sync') {
           const body = await readJsonBody(req);
           const resSync = executor.safeSyncBranch(
@@ -548,6 +563,50 @@ class EmbeddedWorkspaceHub {
             message: msg,
           });
           return sendJson(res, resGit.ok ? 200 : 400, resGit);
+        }
+
+        if (method === 'POST' && sub === 'terminal') {
+          const body = await readJsonBody(req);
+          const command = String(body.command || '').trim();
+          const runner = this.store.getUser(body.userId);
+          if (!command) return sendJson(res, 400, { detail: 'Command is required.' });
+          if (!chat.folderPath) return sendJson(res, 400, { detail: 'Link a project folder first.' });
+
+          const isLeader = !chat.leaderUserId || body.userId === chat.leaderUserId;
+          if (!isLeader) {
+            const leader = this.store.getUser(chat.leaderUserId);
+            const preview = executor.buildPreview(chat.folderPath, chat.branchName, 'run_command', { command });
+            const approval = this.store.createApproval(chatId, {
+              targetUserId: chat.leaderUserId,
+              targetName: leader ? leader.name : 'Leader',
+              triggeredByName: runner ? runner.name : 'Teammate',
+              modelLabel: `${runner ? runner.name : 'Teammate'} (Terminal)`,
+              toolName: 'run_command',
+              toolArgs: { command },
+              previewDiff: preview,
+            });
+            this.broadcast({ type: 'approval_created', approval });
+            return sendJson(res, 202, {
+              ok: true,
+              pendingApproval: true,
+              output: `Sent "${command}" to ${leader ? leader.name : 'Leader'} for approval.`,
+            });
+          }
+
+          const resCmd = executor.executeTool(chat.folderPath, chat.branchName, 'run_command', { command });
+          const art = this.store.addArtifact(chatId, {
+            kind: 'terminal',
+            title: `$ ${command.slice(0, 50)}`,
+            content: resCmd.output,
+            createdBy: runner ? runner.name : 'Terminal',
+          });
+          this.broadcast({ type: 'artifact_created', artifact: art });
+          return sendJson(res, 200, {
+            ok: resCmd.ok,
+            pendingApproval: false,
+            output: resCmd.output,
+            activeBranch: resCmd.activeBranch,
+          });
         }
 
         if (method === 'POST' && sub.startsWith('approvals/')) {

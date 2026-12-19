@@ -46,9 +46,12 @@ class WorkspaceStore {
       artifacts: {},
       settings: {
         geminiApiKey: process.env.GEMINI_API_KEY || '',
+        chatgptApiKey: process.env.OPENAI_API_KEY || '',
+        claudeApiKey: process.env.ANTHROPIC_API_KEY || '',
+        deepseekApiKey: process.env.DEEPSEEK_API_KEY || '',
         ollamaUrl: process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434',
         openaiBaseUrl: process.env.OPENAI_BASE_URL || '',
-        openaiApiKey: process.env.OPENAI_API_KEY || '',
+        openaiApiKey: '',
         openaiModel: process.env.OPENAI_MODEL || '',
       },
     };
@@ -118,14 +121,16 @@ class WorkspaceStore {
 
   // --- Chats (Human-to-Human first, optional AI added later) ---
 
-  createChat({ name, creatorUserId, folderPath = '', repoUrl = '' }) {
+  createChat({ name, creatorUserId, folderPath = '', repoUrl = '', department = 'Engineering' }) {
     const cleanName = String(name || '').trim();
     if (!cleanName) throw new Error('Chat name is required.');
     const chatId = makeId('chat');
     const chat = {
       id: chatId,
       name: cleanName,
+      department: String(department || 'Engineering').trim(),
       inviteCode: makeInviteCode(),
+      joinSecret: crypto.randomBytes(10).toString('hex'),
       leaderUserId: creatorUserId,
       members: [creatorUserId],
       aiModels: [], // Starts as pure Human-to-Human chat!
@@ -144,17 +149,29 @@ class WorkspaceStore {
     return this.hydrateChat(chatId);
   }
 
-  joinChatByCode(inviteCode, userId) {
+  joinChatByCode(inviteCode, userId, joinSecret = '') {
     const normalized = String(inviteCode || '').trim().toUpperCase();
     const chat = Object.values(this.data.chats).find(
       (c) => c.inviteCode.toUpperCase() === normalized,
     );
     if (!chat) return null;
+    if (joinSecret && chat.joinSecret && joinSecret !== chat.joinSecret) {
+      throw new Error('Invite token has expired or been revoked by the host.');
+    }
     if (!chat.members.includes(userId)) {
       chat.members.push(userId);
       this.save();
     }
     return this.hydrateChat(chat.id);
+  }
+
+  rotateInvite(chatId) {
+    const chat = this.data.chats[chatId];
+    if (!chat) return null;
+    chat.inviteCode = makeInviteCode();
+    chat.joinSecret = crypto.randomBytes(10).toString('hex');
+    this.save();
+    return this.hydrateChat(chatId);
   }
 
   listChatsForUser(userId) {
@@ -207,6 +224,9 @@ class WorkspaceStore {
     }
     if (patch.allowTeammateEdit !== undefined) {
       chat.allowTeammateEdit = Boolean(patch.allowTeammateEdit);
+    }
+    if (patch.department !== undefined && String(patch.department).trim()) {
+      chat.department = String(patch.department).trim();
     }
     if (patch.leaderUserId !== undefined) chat.leaderUserId = patch.leaderUserId;
     this.save();
@@ -329,6 +349,12 @@ class WorkspaceStore {
     return {
       geminiConfigured: Boolean(s.geminiApiKey),
       geminiApiKeyMasked: maskKey(s.geminiApiKey),
+      chatgptConfigured: Boolean(s.chatgptApiKey),
+      chatgptApiKeyMasked: maskKey(s.chatgptApiKey),
+      claudeConfigured: Boolean(s.claudeApiKey),
+      claudeApiKeyMasked: maskKey(s.claudeApiKey),
+      deepseekConfigured: Boolean(s.deepseekApiKey),
+      deepseekApiKeyMasked: maskKey(s.deepseekApiKey),
       ollamaUrl: s.ollamaUrl || 'http://127.0.0.1:11434',
       openaiConfigured: Boolean(s.openaiBaseUrl && s.openaiModel),
       openaiBaseUrl: s.openaiBaseUrl || '',
@@ -339,6 +365,9 @@ class WorkspaceStore {
 
   updateSettings(patch) {
     if (patch.geminiApiKey !== undefined) this.data.settings.geminiApiKey = String(patch.geminiApiKey).trim();
+    if (patch.chatgptApiKey !== undefined) this.data.settings.chatgptApiKey = String(patch.chatgptApiKey).trim();
+    if (patch.claudeApiKey !== undefined) this.data.settings.claudeApiKey = String(patch.claudeApiKey).trim();
+    if (patch.deepseekApiKey !== undefined) this.data.settings.deepseekApiKey = String(patch.deepseekApiKey).trim();
     if (patch.ollamaUrl !== undefined) this.data.settings.ollamaUrl = String(patch.ollamaUrl).trim();
     if (patch.openaiBaseUrl !== undefined) this.data.settings.openaiBaseUrl = String(patch.openaiBaseUrl).trim();
     if (patch.openaiApiKey !== undefined) this.data.settings.openaiApiKey = String(patch.openaiApiKey).trim();

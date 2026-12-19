@@ -19,9 +19,16 @@ function getBaseUrl(): string {
 
 async function reqWithBase<T>(base: string, path: string, init?: RequestInit): Promise<T> {
   const cleanBase = base.trim().replace(/\/$/, '');
+  const headers: Record<string, string> = {};
+  if (init?.body) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (cleanBase.includes('.loca.lt')) {
+    headers['bypass-tunnel-reminder'] = 'true';
+  }
   const res = await fetch(`${cleanBase}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
     ...init,
+    headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) },
   });
   if (!res.ok) {
     let detail = `HTTP ${res.status}`;
@@ -44,23 +51,53 @@ export function normalizeHostUrl(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, '');
   if (!trimmed) return '';
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  // Default to http:// for LAN IP / hostname:port
   return `http://${trimmed}`;
 }
 
-export function parseInviteInput(raw: string): { hostUrl: string; inviteCode: string } {
+/** Build an opaque secure invite token so you can share host + code without exposing raw IP/URL visually */
+export function buildSecureInviteToken(hostUrl: string, inviteCode: string, joinSecret = ''): string {
+  const payload = JSON.stringify({ h: normalizeHostUrl(hostUrl), c: inviteCode, s: joinSecret });
+  const b64 = btoa(unescape(encodeURIComponent(payload)))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+  return `ws1:${b64}`;
+}
+
+export function parseInviteInput(raw: string): { hostUrl: string; inviteCode: string; joinSecret: string } {
   const text = raw.trim();
-  // Match URL with optional ?join=CODE or #join=CODE
+
+  // 1. Secure opaque ws1: token
+  const tokenMatch = text.match(/ws1:([A-Za-z0-9_-]+)/);
+  if (tokenMatch) {
+    try {
+      const b64 = tokenMatch[1].replace(/-/g, '+').replace(/_/g, '/');
+      const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+      const parsed = JSON.parse(decodeURIComponent(escape(atob(padded))));
+      return {
+        hostUrl: normalizeHostUrl(parsed.h || ''),
+        inviteCode: String(parsed.c || '').toUpperCase(),
+        joinSecret: String(parsed.s || ''),
+      };
+    } catch {
+      // fall through
+    }
+  }
+
+  // 2. Direct URL with ?join=CODE
   const urlMatch = text.match(/https?:\/\/[^\s"'<>]+/i);
   let hostUrl = '';
   let inviteCode = '';
+  let joinSecret = '';
 
   if (urlMatch) {
     try {
       const u = new URL(urlMatch[0]);
       hostUrl = `${u.protocol}//${u.host}`;
       const qJoin = u.searchParams.get('join');
+      const qSec = u.searchParams.get('s');
       if (qJoin) inviteCode = qJoin.trim().toUpperCase();
+      if (qSec) joinSecret = qSec.trim();
     } catch {
       // ignore
     }
@@ -74,7 +111,7 @@ export function parseInviteInput(raw: string): { hostUrl: string; inviteCode: st
       inviteCode = text.toUpperCase();
     }
   }
-  return { hostUrl, inviteCode };
+  return { hostUrl, inviteCode, joinSecret };
 }
 
 export const api = {
@@ -93,18 +130,22 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  joinChatAt: (hostUrl: string, inviteCode: string, userId: string) =>
+  joinChatAt: (hostUrl: string, inviteCode: string, userId: string, joinSecret = '') =>
     reqWithBase<Chat>(normalizeHostUrl(hostUrl), '/api/chats/join', {
       method: 'POST',
-      body: JSON.stringify({ inviteCode, userId }),
+      body: JSON.stringify({ inviteCode, userId, joinSecret }),
     }),
   health: () => req<{ ok: boolean; port: number }>('/api/health'),
   getNetwork: () => req<NetworkInfo>('/api/network'),
-  startTunnel: () => req<TunnelState>('/api/tunnel/start', { method: 'POST' }),
+  startTunnel: (provider: 'auto' | 'localtunnel' | 'cloudflared' | 'localhost.run' = 'auto') =>
+    req<TunnelState>('/api/tunnel/start', { method: 'POST', body: JSON.stringify({ provider }) }),
   stopTunnel: () => req<TunnelState>('/api/tunnel/stop', { method: 'POST' }),
   getSettings: () => req<SettingsData>('/api/settings'),
   updateSettings: (payload: {
     geminiApiKey?: string;
+    chatgptApiKey?: string;
+    claudeApiKey?: string;
+    deepseekApiKey?: string;
     ollamaUrl?: string;
     openaiBaseUrl?: string;
     openaiApiKey?: string;
@@ -115,13 +156,19 @@ export const api = {
     req<UserProfile>('/api/auth/profile', { method: 'POST', body: JSON.stringify(payload) }),
   listChats: (userId: string) =>
     req<Chat[]>(`/api/chats?userId=${encodeURIComponent(userId)}`),
-  createChat: (payload: { name: string; creatorUserId: string; folderPath?: string }) =>
-    req<Chat>('/api/chats', { method: 'POST', body: JSON.stringify(payload) }),
-  joinChat: (inviteCode: string, userId: string) =>
+  createChat: (payload: {
+    name: string;
+    creatorUserId: string;
+    folderPath?: string;
+    department?: string;
+  }) => req<Chat>('/api/chats', { method: 'POST', body: JSON.stringify(payload) }),
+  joinChat: (inviteCode: string, userId: string, joinSecret = '') =>
     req<Chat>('/api/chats/join', {
       method: 'POST',
-      body: JSON.stringify({ inviteCode, userId }),
+      body: JSON.stringify({ inviteCode, userId, joinSecret }),
     }),
+  rotateInvite: (chatId: string) =>
+    req<Chat>(`/api/chats/${encodeURIComponent(chatId)}/rotate-invite`, { method: 'POST' }),
   getChatBundle: (chatId: string) =>
     req<{
       chat: Chat;
@@ -132,7 +179,13 @@ export const api = {
     }>(`/api/chats/${encodeURIComponent(chatId)}`),
   updateChat: (
     chatId: string,
-    patch: { folderPath?: string; notes?: string; name?: string; allowTeammateEdit?: boolean },
+    patch: {
+      folderPath?: string;
+      notes?: string;
+      name?: string;
+      allowTeammateEdit?: boolean;
+      department?: string;
+    },
   ) =>
     req<Chat>(`/api/chats/${encodeURIComponent(chatId)}`, {
       method: 'PATCH',
@@ -188,6 +241,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ message }),
     }),
+  runTerminal: (chatId: string, command: string, userId: string) =>
+    req<{ ok: boolean; pendingApproval: boolean; output: string; activeBranch?: string }>(
+      `/api/chats/${encodeURIComponent(chatId)}/terminal`,
+      { method: 'POST', body: JSON.stringify({ command, userId }) },
+    ),
   decideApproval: (
     chatId: string,
     approvalId: string,

@@ -37,8 +37,8 @@ test('human-to-human chat -> add AI later -> AI receives full history & enforces
     req.on('end', () => {
       const body = JSON.parse(raw);
       callCount += 1;
+      capturedMessages = body.messages;
       if (callCount === 1) {
-        capturedMessages = body.messages;
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({
@@ -243,6 +243,78 @@ test('human-to-human chat -> add AI later -> AI receives full history & enforces
       body: JSON.stringify({ decision: 'approved', decidedByUserId: rhea.id }),
     });
     assert.equal(fs.readFileSync(path.join(projectDir, 'index.js'), 'utf8'), 'console.log("v3 gated");\n');
+
+    // 7. Verify multi-provider catalog (Gemini, ChatGPT, Claude, DeepSeek, CLI Agents)
+    const models = await (await fetch(`${base}/api/models`)).json();
+    const providers = new Set(models.map((m) => m.provider));
+    assert.ok(providers.has('gemini'));
+    assert.ok(providers.has('chatgpt'));
+    assert.ok(providers.has('claude'));
+    assert.ok(providers.has('deepseek'));
+    assert.ok(providers.has('cli'));
+
+    // 8. Verify strict @mention-only & No-Repeat Completed-Task Ledger on follow-up "hello"
+    const casual = await (
+      await fetch(`${base}/api/chats/${chat.id}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ senderId: rhea.id, content: 'hello team!' }),
+      })
+    ).json();
+    assert.equal(casual.aiTriggered, false, 'Unmentioned message must NOT trigger AI');
+
+    const prevCallCount = callCount;
+    const mentionFollowUp = await (
+      await fetch(`${base}/api/chats/${chat.id}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ senderId: rhea.id, content: '@custom hello again!' }),
+      })
+    ).json();
+    assert.equal(mentionFollowUp.aiTriggered, true);
+    for (let i = 0; i < 30; i += 1) {
+      if (callCount > prevCallCount) break;
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    const followUpPrompt = JSON.stringify(capturedMessages);
+    assert.match(followUpPrompt, /Already Completed Tasks \(DO NOT REPEAT\)/);
+    assert.match(followUpPrompt, /write_file/);
+    assert.match(followUpPrompt, /\[LATEST MESSAGE DIRECTED TO YOU\] Rhea: @custom hello again!/);
+
+    // 9. Verify Integrated Terminal (Leader direct vs Guest approval-gated) & Invite Rotation
+    const leaderTerm = await (
+      await fetch(`${base}/api/chats/${chat.id}/terminal`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command: 'echo workspace_terminal_ok', userId: rhea.id }),
+      })
+    ).json();
+    assert.equal(leaderTerm.ok, true);
+    assert.equal(leaderTerm.pendingApproval, false);
+    assert.match(leaderTerm.output, /workspace_terminal_ok/);
+
+    const guestTermResp = await fetch(`${base}/api/chats/${chat.id}/terminal`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ command: 'echo guest_cmd', userId: dev.id }),
+    });
+    assert.equal(guestTermResp.status, 202);
+
+    const oldSecret = chat.joinSecret;
+    const rotated = await (
+      await fetch(`${base}/api/chats/${chat.id}/rotate-invite`, { method: 'POST' })
+    ).json();
+    assert.notEqual(rotated.inviteCode, chat.inviteCode);
+    const revokedAttempt = await fetch(`${base}/api/chats/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        inviteCode: rotated.inviteCode,
+        userId: dev.id,
+        joinSecret: oldSecret,
+      }),
+    });
+    assert.equal(revokedAttempt.status, 400, 'Old joinSecret must be rejected after rotation');
   } finally {
     await hub.stop();
     llmServer.close();

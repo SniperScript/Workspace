@@ -6,7 +6,7 @@ export interface UserProfile {
 
 export interface AiModel {
   id: string;
-  provider: 'gemini' | 'ollama' | 'openai';
+  provider: 'gemini' | 'chatgpt' | 'claude' | 'deepseek' | 'cli' | 'ollama' | 'openai';
   model: string;
   label: string;
   mention: string;
@@ -17,7 +17,9 @@ export interface AiModel {
 export interface Chat {
   id: string;
   name: string;
+  department?: string;
   inviteCode: string;
+  joinSecret?: string;
   leaderUserId: string;
   leaderName: string;
   members: string[];
@@ -88,6 +90,12 @@ export interface ChatStatus {
 export interface SettingsData {
   geminiConfigured: boolean;
   geminiApiKeyMasked: string;
+  chatgptConfigured: boolean;
+  chatgptApiKeyMasked: string;
+  claudeConfigured: boolean;
+  claudeApiKeyMasked: string;
+  deepseekConfigured: boolean;
+  deepseekApiKeyMasked: string;
   ollamaUrl: string;
   openaiConfigured: boolean;
   openaiBaseUrl: string;
@@ -99,6 +107,7 @@ export interface TunnelState {
   status: 'stopped' | 'starting' | 'running' | 'error';
   publicUrl: string;
   provider: string;
+  verified?: boolean;
   error: string;
 }
 
@@ -125,6 +134,14 @@ export interface GitOverview {
   branch: string;
   status: string;
   diff: string;
+}
+
+export interface EditorSettings {
+  fontSize: number;
+  tabSize: number;
+  wordWrap: boolean;
+  lineNumbers: boolean;
+  theme: 'obsidian' | 'tokyo' | 'emerald';
 }
 
 export interface DesktopBridge {

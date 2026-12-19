@@ -5,6 +5,8 @@ import {
   ChevronRight,
   Code2,
   Copy,
+  Eye,
+  EyeOff,
   FileCode2,
   FileDiff,
   FilePlus2,
@@ -13,21 +15,28 @@ import {
   GitBranch,
   Globe,
   Loader2,
+  Lock,
   Maximize2,
+  MessageSquare,
   MessageSquareShare,
   Minimize2,
   RefreshCw,
+  RotateCcw,
   Save,
   Search,
+  SlidersHorizontal,
   Sparkles,
+  Terminal,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
-import { api } from '../api';
+import { api, buildSecureInviteToken } from '../api';
+import { CodeEditor, detectLanguageLabel } from './CodeEditor';
 import type {
   Artifact,
   Chat,
+  EditorSettings,
   FileTreeEntry,
   GitOverview,
   NetworkInfo,
@@ -35,7 +44,15 @@ import type {
   UserProfile,
 } from '../types';
 
-export type PanelTab = 'code' | 'changes' | 'info';
+export type PanelTab = 'code' | 'terminal' | 'changes' | 'info';
+
+interface OpenTab {
+  path: string;
+  savedContent: string;
+  content: string;
+  loading: boolean;
+  error: string;
+}
 
 interface WorkspacePanelProps {
   user: UserProfile;
@@ -43,20 +60,39 @@ interface WorkspacePanelProps {
   artifacts: Artifact[];
   network: NetworkInfo | null;
   activeTab: PanelTab;
-  wideMode: boolean;
+  fullScreen: boolean;
+  widthPercent: number;
   highlightedArtifactId: string | null;
   lastSavedFileEvent: { chatId: string; path: string; content: string; editedByName: string; ts: number } | null;
   onChangeTab: (tab: PanelTab) => void;
-  onToggleWide: () => void;
+  onToggleFullScreen: () => void;
   onClose: () => void;
   onPickFolder: (manualPath?: string) => Promise<void>;
   onToggleTeammateEdit: (allow: boolean) => Promise<void>;
   onSaveNotes: (notes: string) => Promise<void>;
   onOpenAddAi: () => void;
   onRemoveAi: (modelId: string) => Promise<void>;
-  onStartTunnel: () => Promise<TunnelState>;
+  onStartTunnel: (provider: 'auto' | 'localtunnel' | 'cloudflared' | 'localhost.run') => Promise<TunnelState>;
   onStopTunnel: () => Promise<TunnelState>;
+  onRotateInvite: () => Promise<void>;
   onMentionFileInChat: (filePath: string) => void;
+}
+
+const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
+  fontSize: 13,
+  tabSize: 2,
+  wordWrap: false,
+  lineNumbers: true,
+  theme: 'obsidian',
+};
+
+function maskUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.protocol}//••••••••••••${u.port ? `:${u.port}` : ''}`;
+  } catch {
+    return '••••••••••••';
+  }
 }
 
 const TreeItem: React.FC<{
@@ -81,7 +117,7 @@ const TreeItem: React.FC<{
           ) : (
             <ChevronRight className="h-3 w-3 shrink-0 text-zinc-500" />
           )}
-          <Folder className="h-3.5 w-3.5 shrink-0 text-amber-400/75" />
+          <Folder className="h-3.5 w-3.5 shrink-0 text-amber-400/80" />
           <span className="truncate">{node.name}</span>
         </button>
         {isOpen &&
@@ -140,11 +176,12 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
   artifacts,
   network,
   activeTab,
-  wideMode,
+  fullScreen,
+  widthPercent,
   highlightedArtifactId,
   lastSavedFileEvent,
   onChangeTab,
-  onToggleWide,
+  onToggleFullScreen,
   onClose,
   onPickFolder,
   onToggleTeammateEdit,
@@ -153,44 +190,72 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
   onRemoveAi,
   onStartTunnel,
   onStopTunnel,
+  onRotateInvite,
   onMentionFileInChat,
 }) => {
   const isDesktop = Boolean(window.workspaceDesktop?.isDesktop);
   const isLeader = chat.leaderUserId === user.id;
 
-  // --- Code Explorer & Editor State ---
+  // Persistent Editor Settings
+  const [editorSettings, setEditorSettings] = useState<EditorSettings>(() => {
+    try {
+      const saved = localStorage.getItem('workspace_editor_settings');
+      return saved ? { ...DEFAULT_EDITOR_SETTINGS, ...JSON.parse(saved) } : DEFAULT_EDITOR_SETTINGS;
+    } catch {
+      return DEFAULT_EDITOR_SETTINGS;
+    }
+  });
+  const [showEditorSettings, setShowEditorSettings] = useState(false);
+
+  const updateEditorSettings = (patch: Partial<EditorSettings>) => {
+    setEditorSettings((prev) => {
+      const next = { ...prev, ...patch };
+      localStorage.setItem('workspace_editor_settings', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  // Multi-File Tabs & Tree
   const [tree, setTree] = useState<FileTreeEntry[]>([]);
   const [treeLoading, setTreeLoading] = useState(false);
   const [treeFilter, setTreeFilter] = useState('');
   const [expandedDirs, setExpandedDirs] = useState<Record<string, boolean>>({});
   const [showTree, setShowTree] = useState(true);
 
-  const [selectedPath, setSelectedPath] = useState('');
-  const [savedContent, setSavedContent] = useState('');
-  const [editorContent, setEditorContent] = useState('');
-  const [fileLoading, setFileLoading] = useState(false);
-  const [fileError, setFileError] = useState('');
+  const [openTabs, setOpenTabs] = useState<OpenTab[]>([]);
+  const [activeFilePath, setActiveFilePath] = useState('');
   const [savingFile, setSavingFile] = useState(false);
   const [saveNotice, setSaveNotice] = useState('');
-  const [remoteUpdateNotice, setRemoteUpdateNotice] = useState<{ by: string; content: string } | null>(null);
+  const [remoteUpdateNotice, setRemoteUpdateNotice] = useState<{ path: string; by: string; content: string } | null>(null);
 
   const [creatingFile, setCreatingFile] = useState(false);
   const [newFilePath, setNewFilePath] = useState('');
 
-  // --- Changes / Git State ---
+  // Changes / Git
   const [gitInfo, setGitInfo] = useState<GitOverview | null>(null);
   const [commitMsg, setCommitMsg] = useState('');
   const [gitActionMsg, setGitActionMsg] = useState('');
   const [selectedArtId, setSelectedArtId] = useState<string | null>(null);
 
-  // --- Invite / Info State ---
+  // Integrated Terminal State
+  const [termHistory, setTermHistory] = useState<
+    Array<{ id: string; cmd: string; output: string; ok: boolean; pending?: boolean }>
+  >([]);
+  const [termCmd, setTermCmd] = useState('');
+  const [termRunning, setTermRunning] = useState(false);
+  const [cmdRecallIdx, setCmdRecallIdx] = useState(-1);
+
+  // Invite / Info
   const [manualFolder, setManualFolder] = useState(chat.folderPath);
   const [notes, setNotes] = useState(chat.notes);
   const [savedNotes, setSavedNotes] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
+  const [revealUrl, setRevealUrl] = useState(false);
+  const [tunnelProvider, setTunnelProvider] = useState<'auto' | 'localtunnel' | 'cloudflared' | 'localhost.run'>('auto');
   const [tunnelLoading, setTunnelLoading] = useState(false);
 
-  const isDirty = selectedPath !== '' && editorContent !== savedContent;
+  const activeFileTab = openTabs.find((t) => t.path === activeFilePath) || null;
+  const isDirty = Boolean(activeFileTab && activeFileTab.content !== activeFileTab.savedContent);
 
   const loadTree = useCallback(async () => {
     if (!chat.folderPath) {
@@ -202,7 +267,6 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
       const res = await api.listFiles(chat.id);
       if (res.ok) {
         setTree(res.entries);
-        // Auto-expand top-level folders lightly if few
         setExpandedDirs((prev) => {
           if (Object.keys(prev).length > 0) return prev;
           const next: Record<string, boolean> = {};
@@ -221,51 +285,76 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
 
   const openFile = useCallback(
     async (relPath: string) => {
-      setSelectedPath(relPath);
-      setFileLoading(true);
-      setFileError('');
+      setActiveFilePath(relPath);
       setSaveNotice('');
       setRemoteUpdateNotice(null);
+
+      // If already open in tabs, just focus it
+      if (openTabs.some((t) => t.path === relPath)) return;
+
+      setOpenTabs((prev) => [
+        ...prev,
+        { path: relPath, savedContent: '', content: '', loading: true, error: '' },
+      ]);
       try {
         const res = await api.readFile(chat.id, relPath);
-        if (res.ok) {
-          setSavedContent(res.content);
-          setEditorContent(res.content);
-        } else {
-          setFileError(res.error || 'Could not open file.');
-        }
+        setOpenTabs((prev) =>
+          prev.map((t) =>
+            t.path === relPath
+              ? res.ok
+                ? { ...t, savedContent: res.content, content: res.content, loading: false, error: '' }
+                : { ...t, loading: false, error: res.error || 'Could not open file.' }
+              : t,
+          ),
+        );
       } catch (err) {
-        setFileError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setFileLoading(false);
+        const msg = err instanceof Error ? err.message : String(err);
+        setOpenTabs((prev) =>
+          prev.map((t) => (t.path === relPath ? { ...t, loading: false, error: msg } : t)),
+        );
       }
     },
-    [chat.id],
+    [chat.id, openTabs],
   );
 
+  const closeFileTab = (relPath: string) => {
+    setOpenTabs((prev) => {
+      const next = prev.filter((t) => t.path !== relPath);
+      if (activeFilePath === relPath) {
+        setActiveFilePath(next.length > 0 ? next[next.length - 1].path : '');
+      }
+      return next;
+    });
+  };
+
   const handleSaveFile = useCallback(async () => {
-    if (!selectedPath || savingFile) return;
+    if (!activeFileTab || savingFile) return;
     setSavingFile(true);
     setSaveNotice('');
     try {
       const res = await api.saveFile(chat.id, {
-        path: selectedPath,
-        content: editorContent,
+        path: activeFileTab.path,
+        content: activeFileTab.content,
         editedByUserId: user.id,
       });
       if (res.pendingApproval) {
-        setSaveNotice('Sent edit to Leader for approval in chat');
+        setSaveNotice('Sent edit to Leader for approval');
       } else {
-        setSavedContent(editorContent);
+        setOpenTabs((prev) =>
+          prev.map((t) => (t.path === activeFileTab.path ? { ...t, savedContent: t.content } : t)),
+        );
         setSaveNotice('Saved');
-        setTimeout(() => setSaveNotice((cur) => (cur === 'Saved' ? '' : cur)), 2000);
+        setTimeout(() => setSaveNotice((cur) => (cur === 'Saved' ? '' : cur)), 1800);
       }
     } catch (err) {
-      setFileError(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setOpenTabs((prev) =>
+        prev.map((t) => (t.path === activeFileTab.path ? { ...t, error: msg } : t)),
+      );
     } finally {
       setSavingFile(false);
     }
-  }, [chat.id, editorContent, savingFile, selectedPath, user.id]);
+  }, [activeFileTab, chat.id, savingFile, user.id]);
 
   const loadGit = useCallback(async () => {
     if (!chat.folderPath) return;
@@ -279,10 +368,8 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
   useEffect(() => {
     setNotes(chat.notes);
     setManualFolder(chat.folderPath);
-    setSelectedPath('');
-    setSavedContent('');
-    setEditorContent('');
-    setFileError('');
+    setOpenTabs([]);
+    setActiveFilePath('');
     setRemoteUpdateNotice(null);
     loadTree();
   }, [chat.id, chat.folderPath, chat.notes, loadTree]);
@@ -293,38 +380,44 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
   }, [activeTab, chat.folderPath, loadGit, loadTree, tree.length]);
 
   useEffect(() => {
-    if (highlightedArtifactId) {
-      setSelectedArtId(highlightedArtifactId);
-    }
+    if (highlightedArtifactId) setSelectedArtId(highlightedArtifactId);
   }, [highlightedArtifactId]);
 
-  // Live multiplayer code sync notification when teammate or AI saves the open file
   useEffect(() => {
     if (!lastSavedFileEvent || lastSavedFileEvent.chatId !== chat.id) return;
     loadTree();
-    if (lastSavedFileEvent.path === selectedPath) {
-      if (!isDirty) {
-        setSavedContent(lastSavedFileEvent.content);
-        setEditorContent(lastSavedFileEvent.content);
+    const target = openTabs.find((t) => t.path === lastSavedFileEvent.path);
+    if (!target) return;
+    const dirty = target.content !== target.savedContent;
+    if (!dirty) {
+      setOpenTabs((prev) =>
+        prev.map((t) =>
+          t.path === lastSavedFileEvent.path
+            ? { ...t, savedContent: lastSavedFileEvent.content, content: lastSavedFileEvent.content }
+            : t,
+        ),
+      );
+      if (activeFilePath === lastSavedFileEvent.path) {
         setSaveNotice(`Updated by ${lastSavedFileEvent.editedByName}`);
         setTimeout(() => setSaveNotice(''), 2500);
-      } else {
-        setRemoteUpdateNotice({
-          by: lastSavedFileEvent.editedByName,
-          content: lastSavedFileEvent.content,
-        });
       }
+    } else if (activeFilePath === lastSavedFileEvent.path) {
+      setRemoteUpdateNotice({
+        path: lastSavedFileEvent.path,
+        by: lastSavedFileEvent.editedByName,
+        content: lastSavedFileEvent.content,
+      });
     }
   }, [lastSavedFileEvent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filteredTree = useMemo(() => filterTree(tree, treeFilter), [tree, treeFilter]);
-  const lineCount = useMemo(() => Math.max(1, editorContent.split('\n').length), [editorContent]);
   const activeArt = artifacts.find((a) => a.id === selectedArtId) || artifacts[0] || null;
 
   const lanUrl = network?.lanUrls?.[0] || network?.localUrl || window.location.origin;
   const publicUrl = network?.tunnel?.publicUrl || network?.publicUrl || '';
   const bestShareBase = publicUrl || lanUrl;
-  const directJoinLink = `${bestShareBase}/?join=${chat.inviteCode}`;
+  const secureToken = buildSecureInviteToken(bestShareBase, chat.inviteCode, chat.joinSecret || '');
+  const directWebLink = `${bestShareBase}/?join=${chat.inviteCode}${chat.joinSecret ? `&s=${chat.joinSecret}` : ''}`;
 
   const copyText = async (key: string, text: string) => {
     await navigator.clipboard.writeText(text);
@@ -334,12 +427,15 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
 
   return (
     <aside
-      className={`flex h-full shrink-0 flex-col border-l border-white/[0.07] bg-[#08090C] transition-all duration-200 ${
-        wideMode ? 'w-[66%] min-w-[540px]' : 'w-[48%] min-w-[420px] max-w-[680px]'
-      }`}
+      style={fullScreen ? undefined : { width: `${widthPercent}%` }}
+      className={
+        fullScreen
+          ? 'fixed inset-0 z-40 flex h-screen w-screen flex-col bg-[#050608]'
+          : 'flex h-full min-w-[360px] shrink-0 flex-col border-l border-white/[0.07] bg-[#08090C]'
+      }
     >
-      {/* Top Sliding Panel Bar */}
-      <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] bg-[#06070A] px-3 py-2.5">
+      {/* Top Bar */}
+      <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] bg-[#06070A] px-3 py-2">
         <div className="flex items-center gap-1 rounded-xl bg-[#0D1017] p-1 ring-1 ring-white/[0.06]">
           <button
             onClick={() => onChangeTab('code')}
@@ -351,6 +447,17 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
           >
             <Code2 className="h-3.5 w-3.5" />
             Code
+          </button>
+          <button
+            onClick={() => onChangeTab('terminal')}
+            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+              activeTab === 'terminal'
+                ? 'bg-violet-600/25 text-white'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <Terminal className="h-3.5 w-3.5" />
+            Terminal
           </button>
           <button
             onClick={() => onChangeTab('changes')}
@@ -376,25 +483,36 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
+          {fullScreen && (
+            <button
+              onClick={onToggleFullScreen}
+              className="flex items-center gap-1.5 rounded-lg bg-violet-600/20 px-2.5 py-1 text-xs font-medium text-violet-200 ring-1 ring-violet-500/35 hover:bg-violet-600/30"
+            >
+              <MessageSquare className="h-3.5 w-3.5" />
+              Back to Chat
+            </button>
+          )}
           <button
-            onClick={onToggleWide}
-            title={wideMode ? 'Split view' : 'Expand workspace panel'}
-            className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/[0.06] hover:text-white"
+            onClick={onToggleFullScreen}
+            title={fullScreen ? 'Exit full screen' : 'Full screen editor'}
+            className="flex items-center gap-1 rounded-lg p-1.5 text-zinc-400 transition hover:bg-white/[0.06] hover:text-white"
           >
-            {wideMode ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            {fullScreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
           </button>
-          <button
-            onClick={onClose}
-            title="Close panel"
-            className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/[0.06] hover:text-white"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          {!fullScreen && (
+            <button
+              onClick={onClose}
+              title="Close panel"
+              className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-white/[0.06] hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
       </div>
 
-      {/* TAB 1: REAL FILE EXPLORER + LIVE CODE EDITOR */}
+      {/* TAB 1: VS CODE-GRADE FILE EXPLORER + CODEMIRROR 6 EDITOR */}
       {activeTab === 'code' && (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {!chat.folderPath ? (
@@ -402,9 +520,9 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
               <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/10 ring-1 ring-emerald-500/25">
                 <FolderOpen className="h-6 w-6 text-emerald-400" />
               </div>
-              <h3 className="text-sm font-semibold text-white">Link a Project Folder to Edit Code</h3>
+              <h3 className="text-sm font-semibold text-white">Link a Project Folder to Code</h3>
               <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-zinc-400">
-                Browse files, edit code live with your teammates, and let AI read &amp; edit real files safely.
+                Browse files, edit code with syntax highlighting, and collaborate live with teammates &amp; AI.
               </p>
               {isDesktop ? (
                 <button
@@ -433,12 +551,12 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
             </div>
           ) : (
             <div className="flex min-h-0 flex-1 overflow-hidden">
-              {/* Collapsible File Explorer Tree */}
+              {/* Collapsible File Tree */}
               {showTree && (
                 <div className="flex w-52 shrink-0 flex-col border-r border-white/[0.06] bg-[#06070A]">
                   <div className="flex items-center justify-between gap-1 border-b border-white/[0.05] px-2.5 py-2">
-                    <span className="truncate font-mono text-[10.5px] text-zinc-400" title={chat.folderPath}>
-                      {chat.folderPath.split(/[\\/]/).filter(Boolean).pop() || 'Files'}
+                    <span className="truncate font-mono text-[10.5px] font-medium text-zinc-400" title={chat.folderPath}>
+                      {chat.folderPath.split(/[\\/]/).filter(Boolean).pop() || 'Explorer'}
                     </span>
                     <div className="flex items-center gap-0.5">
                       <button
@@ -458,20 +576,18 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                     </div>
                   </div>
 
-                  {/* Quick Filter */}
                   <div className="border-b border-white/[0.05] p-2">
                     <div className="flex items-center gap-1.5 rounded-lg bg-[#0D1017] px-2 py-1 ring-1 ring-white/[0.06]">
                       <Search className="h-3 w-3 text-zinc-500" />
                       <input
                         value={treeFilter}
                         onChange={(e) => setTreeFilter(e.target.value)}
-                        placeholder="Filter files..."
+                        placeholder="Search files..."
                         className="w-full bg-transparent text-[11px] text-zinc-200 placeholder:text-zinc-600 focus:outline-none"
                       />
                     </div>
                   </div>
 
-                  {/* Inline New File Creator */}
                   {creatingFile && (
                     <form
                       onSubmit={async (e) => {
@@ -484,13 +600,13 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                         await loadTree();
                         openFile(p);
                       }}
-                      className="border-b border-white/[0.06] bg-violet-500/[0.07] p-2"
+                      className="border-b border-white/[0.06] bg-violet-500/[0.08] p-2"
                     >
                       <input
                         autoFocus
                         value={newFilePath}
                         onChange={(e) => setNewFilePath(e.target.value)}
-                        placeholder="src/newfile.ts"
+                        placeholder="src/file.ts"
                         className="w-full rounded-md border border-white/[0.1] bg-[#050608] px-2 py-1 font-mono text-[11px] text-white focus:outline-none"
                       />
                       <div className="mt-1.5 flex justify-end gap-1">
@@ -511,7 +627,6 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                     </form>
                   )}
 
-                  {/* File Tree Items */}
                   <div className="flex-1 overflow-y-auto p-1.5">
                     {filteredTree.length === 0 ? (
                       <div className="px-2 py-6 text-center text-[11px] text-zinc-600">
@@ -523,7 +638,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                           key={node.path}
                           node={node}
                           depth={0}
-                          selectedPath={selectedPath}
+                          selectedPath={activeFilePath}
                           expandedDirs={expandedDirs}
                           onToggleDir={(p) =>
                             setExpandedDirs((prev) => ({ ...prev, [p]: !prev[p] }))
@@ -536,137 +651,381 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                 </div>
               )}
 
-              {/* Live Interactive Code Editor */}
-              <div className="flex min-w-0 flex-1 flex-col bg-[#040507]">
-                {/* Editor Toolbar */}
-                <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] bg-[#090B0E] px-3 py-2">
-                  <div className="flex min-w-0 items-center gap-2">
+              {/* Editor Workspace Area */}
+              <div className="relative flex min-w-0 flex-1 flex-col bg-[#040507]">
+                {/* Multi-File Tabs + Editor Controls */}
+                <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] bg-[#080A0F] px-2">
+                  <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1.5">
                     <button
                       onClick={() => setShowTree((v) => !v)}
-                      title={showTree ? 'Hide file tree' : 'Show file tree'}
-                      className="rounded p-1 text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200"
+                      title={showTree ? 'Hide explorer' : 'Show explorer'}
+                      className="shrink-0 rounded-md p-1.5 text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200"
                     >
                       <Folder className="h-3.5 w-3.5" />
                     </button>
-                    {selectedPath ? (
-                      <span className="truncate font-mono text-xs text-zinc-200" title={selectedPath}>
-                        {selectedPath}
-                        {isDirty && <span className="ml-1.5 text-amber-400">●</span>}
-                      </span>
+
+                    {openTabs.length === 0 ? (
+                      <span className="px-2 text-xs text-zinc-500">Pick a file from the explorer</span>
                     ) : (
-                      <span className="text-xs text-zinc-500">Select a file to view &amp; edit</span>
+                      openTabs.map((tab) => {
+                        const isActive = tab.path === activeFilePath;
+                        const tabDirty = tab.content !== tab.savedContent;
+                        const name = tab.path.split('/').pop() || tab.path;
+                        return (
+                          <div
+                            key={tab.path}
+                            onClick={() => setActiveFilePath(tab.path)}
+                            title={tab.path}
+                            className={`group flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs transition ${
+                              isActive
+                                ? 'bg-[#141824] text-white ring-1 ring-white/[0.09]'
+                                : 'text-zinc-500 hover:bg-white/[0.04] hover:text-zinc-300'
+                            }`}
+                          >
+                            <FileCode2 className={`h-3 w-3 ${isActive ? 'text-violet-400' : 'text-zinc-600'}`} />
+                            <span className="max-w-[140px] truncate font-mono text-[11.5px]">{name}</span>
+                            {tabDirty && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />}
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                closeFileTab(tab.path);
+                              }}
+                              className="rounded p-0.5 text-zinc-600 opacity-60 hover:bg-white/[0.1] hover:text-white group-hover:opacity-100"
+                            >
+                              <X className="h-2.5 w-2.5" />
+                            </button>
+                          </div>
+                        );
+                      })
                     )}
                   </div>
 
-                  {selectedPath && (
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      {saveNotice && (
-                        <span className="text-[11px] text-emerald-400">{saveNotice}</span>
-                      )}
-                      <button
-                        onClick={() => onMentionFileInChat(selectedPath)}
-                        title="Reference this file in chat"
-                        className="flex items-center gap-1 rounded-lg bg-white/[0.05] px-2 py-1 text-[11px] text-zinc-300 hover:bg-white/[0.1] hover:text-white"
-                      >
-                        <MessageSquareShare className="h-3 w-3 text-violet-400" />
-                        Chat
-                      </button>
-                      <button
-                        disabled={!isDirty || savingFile}
-                        onClick={handleSaveFile}
-                        title="Save changes (Ctrl+S)"
-                        className="flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-black transition hover:bg-emerald-400 disabled:opacity-35"
-                      >
-                        <Save className="h-3 w-3" />
-                        {savingFile ? 'Saving...' : 'Save'}
-                      </button>
-                    </div>
-                  )}
+                  {/* Right Editor Controls */}
+                  <div className="flex shrink-0 items-center gap-1.5 py-1">
+                    {saveNotice && (
+                      <span className="text-[11px] font-medium text-emerald-400">{saveNotice}</span>
+                    )}
+                    {activeFileTab && (
+                      <>
+                        <button
+                          onClick={() => onMentionFileInChat(activeFileTab.path)}
+                          title="Mention file in chat"
+                          className="flex items-center gap-1 rounded-lg bg-white/[0.05] px-2 py-1 text-[11px] text-zinc-300 hover:bg-white/[0.1] hover:text-white"
+                        >
+                          <MessageSquareShare className="h-3 w-3 text-violet-400" />
+                        </button>
+                        <button
+                          disabled={!isDirty || savingFile}
+                          onClick={handleSaveFile}
+                          title="Save (Ctrl+S)"
+                          className="flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-black transition hover:bg-emerald-400 disabled:opacity-35"
+                        >
+                          <Save className="h-3 w-3" />
+                          {savingFile ? '...' : 'Save'}
+                        </button>
+                      </>
+                    )}
+                    <button
+                      onClick={() => setShowEditorSettings((v) => !v)}
+                      title="Editor Settings (Font, Theme, Wrap, Tab Size)"
+                      className={`rounded-lg p-1.5 transition ${
+                        showEditorSettings
+                          ? 'bg-violet-500/20 text-violet-300'
+                          : 'text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200'
+                      }`}
+                    >
+                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
 
-                {/* Live Teammate Conflict / Reload Banner */}
-                {remoteUpdateNotice && (
+                {/* Editor Settings Popover */}
+                {showEditorSettings && (
+                  <div className="absolute right-3 top-11 z-30 w-64 space-y-3 rounded-2xl border border-white/[0.1] bg-[#0D1017] p-3.5 text-xs shadow-2xl">
+                    <div className="flex items-center justify-between font-semibold text-white">
+                      <span>Editor Settings</span>
+                      <button onClick={() => setShowEditorSettings(false)} className="text-zinc-500 hover:text-white">
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[11px] text-zinc-400">Color Theme</label>
+                      <div className="grid grid-cols-3 gap-1">
+                        {(['obsidian', 'tokyo', 'emerald'] as const).map((th) => (
+                          <button
+                            key={th}
+                            onClick={() => updateEditorSettings({ theme: th })}
+                            className={`rounded-lg py-1 text-[11px] capitalize transition ${
+                              editorSettings.theme === th
+                                ? 'bg-violet-600 font-semibold text-white'
+                                : 'bg-white/[0.05] text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            {th}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] text-zinc-400">Font Size ({editorSettings.fontSize}px)</span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={() => updateEditorSettings({ fontSize: Math.max(11, editorSettings.fontSize - 1) })}
+                          className="rounded bg-white/[0.07] px-2 py-0.5 text-zinc-200 hover:bg-white/[0.14]"
+                        >
+                          -
+                        </button>
+                        <button
+                          onClick={() => updateEditorSettings({ fontSize: Math.min(20, editorSettings.fontSize + 1) })}
+                          className="rounded bg-white/[0.07] px-2 py-0.5 text-zinc-200 hover:bg-white/[0.14]"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] text-zinc-400">Tab Size</span>
+                      <div className="flex gap-1">
+                        {[2, 4].map((sz) => (
+                          <button
+                            key={sz}
+                            onClick={() => updateEditorSettings({ tabSize: sz })}
+                            className={`rounded px-2.5 py-0.5 text-[11px] ${
+                              editorSettings.tabSize === sz
+                                ? 'bg-violet-600 text-white'
+                                : 'bg-white/[0.06] text-zinc-400'
+                            }`}
+                          >
+                            {sz}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <label className="flex cursor-pointer items-center justify-between text-[11px] text-zinc-300">
+                      <span>Word Wrap</span>
+                      <input
+                        type="checkbox"
+                        checked={editorSettings.wordWrap}
+                        onChange={(e) => updateEditorSettings({ wordWrap: e.target.checked })}
+                        className="accent-violet-500"
+                      />
+                    </label>
+
+                    <label className="flex cursor-pointer items-center justify-between text-[11px] text-zinc-300">
+                      <span>Line Numbers</span>
+                      <input
+                        type="checkbox"
+                        checked={editorSettings.lineNumbers}
+                        onChange={(e) => updateEditorSettings({ lineNumbers: e.target.checked })}
+                        className="accent-violet-500"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {remoteUpdateNotice && remoteUpdateNotice.path === activeFilePath && (
                   <div className="flex items-center justify-between border-b border-amber-500/25 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-200">
                     <span>
-                      <strong>{remoteUpdateNotice.by}</strong> saved changes to this file.
+                      <strong>{remoteUpdateNotice.by}</strong> saved updates to this file.
                     </span>
                     <button
                       onClick={() => {
-                        setSavedContent(remoteUpdateNotice.content);
-                        setEditorContent(remoteUpdateNotice.content);
+                        setOpenTabs((prev) =>
+                          prev.map((t) =>
+                            t.path === remoteUpdateNotice.path
+                              ? { ...t, savedContent: remoteUpdateNotice.content, content: remoteUpdateNotice.content }
+                              : t,
+                          ),
+                        );
                         setRemoteUpdateNotice(null);
                       }}
                       className="rounded bg-amber-400 px-2 py-0.5 text-[10px] font-semibold text-black"
                     >
-                      Reload Latest
+                      Reload
                     </button>
                   </div>
                 )}
 
-                {fileError && (
+                {activeFileTab?.error && (
                   <div className="border-b border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-                    {fileError}
+                    {activeFileTab.error}
                   </div>
                 )}
 
-                {fileLoading ? (
+                {activeFileTab?.loading ? (
                   <div className="flex flex-1 items-center justify-center text-xs text-zinc-500">
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Loading file...
+                    Opening {activeFileTab.path}...
                   </div>
-                ) : selectedPath ? (
-                  <div className="flex min-h-0 flex-1 overflow-auto font-mono text-[12.5px] leading-6">
-                    {/* Line Numbers Gutter */}
-                    <div
-                      aria-hidden="true"
-                      className="select-none border-r border-white/[0.05] bg-[#06080B] px-3 py-3 text-right text-zinc-600"
-                    >
-                      {Array.from({ length: lineCount }, (_, i) => (
-                        <div key={i}>{i + 1}</div>
-                      ))}
-                    </div>
-                    {/* Editable Code Area */}
-                    <textarea
-                      spellCheck={false}
-                      value={editorContent}
-                      onChange={(e) => setEditorContent(e.target.value)}
-                      onKeyDown={(e) => {
-                        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-                          e.preventDefault();
-                          handleSaveFile();
-                        } else if (e.key === 'Tab') {
-                          e.preventDefault();
-                          const el = e.currentTarget;
-                          const start = el.selectionStart;
-                          const end = el.selectionEnd;
-                          const next = `${editorContent.slice(0, start)}  ${editorContent.slice(end)}`;
-                          setEditorContent(next);
-                          requestAnimationFrame(() => {
-                            el.selectionStart = el.selectionEnd = start + 2;
-                          });
-                        }
-                      }}
-                      className="min-h-full w-full flex-1 resize-none bg-transparent p-3 text-zinc-100 focus:outline-none"
-                      style={{ whiteSpace: 'pre', overflowWrap: 'normal' }}
-                    />
-                  </div>
+                ) : activeFileTab ? (
+                  <CodeEditor
+                    filePath={activeFileTab.path}
+                    value={activeFileTab.content}
+                    settings={editorSettings}
+                    onChange={(val) =>
+                      setOpenTabs((prev) =>
+                        prev.map((t) => (t.path === activeFileTab.path ? { ...t, content: val } : t)),
+                      )
+                    }
+                    onSave={handleSaveFile}
+                  />
                 ) : (
                   <div className="flex flex-1 flex-col items-center justify-center p-6 text-center text-xs text-zinc-500">
-                    <Code2 className="mb-2 h-8 w-8 text-zinc-700" />
-                    <p className="font-medium text-zinc-300">Live Collaborative Code Editor</p>
+                    <Code2 className="mb-2.5 h-9 w-9 text-zinc-700" />
+                    <p className="font-medium text-zinc-300">Peaceful VS Code-Style Editor</p>
                     <p className="mt-1 max-w-xs leading-relaxed">
-                      Pick any file from the tree on the left to view and edit it. Press{' '}
-                      <code className="rounded bg-white/[0.07] px-1 py-0.5 text-zinc-300">Ctrl+S</code> to save live to disk.
+                      Open multiple files in tabs, edit with full syntax highlighting, press{' '}
+                      <code className="rounded bg-white/[0.07] px-1 py-0.5 text-zinc-300">Ctrl+F</code> to find,{' '}
+                      <code className="rounded bg-white/[0.07] px-1 py-0.5 text-zinc-300">Ctrl+S</code> to save, or click{' '}
+                      <strong>Full Screen</strong> above.
                     </p>
                   </div>
                 )}
+
+                {/* VS Code-style Bottom Status Bar */}
+                <div className="flex items-center justify-between border-t border-white/[0.06] bg-[#07090D] px-3 py-1 font-mono text-[10.5px] text-zinc-500">
+                  <div className="flex items-center gap-3">
+                    <span className="flex items-center gap-1 text-emerald-400/90">
+                      <GitBranch className="h-3 w-3" />
+                      {chat.branchName}
+                    </span>
+                    {activeFileTab && <span>{activeFileTab.path}</span>}
+                  </div>
+                  <div className="flex items-center gap-3">
+                    {activeFileTab && <span>{detectLanguageLabel(activeFileTab.path)}</span>}
+                    <span>Spaces: {editorSettings.tabSize}</span>
+                    <span>UTF-8</span>
+                  </div>
+                </div>
               </div>
             </div>
           )}
         </div>
       )}
 
-      {/* TAB 2: GIT CHANGES, DIFFS & ARTIFACTS */}
+      {/* TAB 1.5: INTEGRATED CODEBASE TERMINAL */}
+      {activeTab === 'terminal' && (
+        <div className="flex min-h-0 flex-1 flex-col bg-[#040507] font-mono text-xs">
+          <div className="flex items-center justify-between border-b border-white/[0.06] bg-[#080A0F] px-3.5 py-2">
+            <div className="flex min-w-0 items-center gap-2 text-[11px] text-zinc-400">
+              <Terminal className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+              <span className="truncate">
+                {chat.folderPath || 'No folder linked — link a folder in Code tab'}
+              </span>
+            </div>
+            {termHistory.length > 0 && (
+              <button
+                onClick={() => setTermHistory([])}
+                className="rounded px-2 py-0.5 text-[10.5px] text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+
+          <div className="code-scroll flex-1 space-y-3 overflow-y-auto p-3.5">
+            {termHistory.length === 0 ? (
+              <div className="text-[11.5px] leading-relaxed text-zinc-600">
+                Integrated Workspace Terminal ({chat.branchName}).
+                <br />
+                Run builds, tests, git commands, or linters directly inside your linked codebase.
+              </div>
+            ) : (
+              termHistory.map((item) => (
+                <div key={item.id} className="space-y-1">
+                  <div className="flex items-center gap-2 text-emerald-400">
+                    <span>$</span>
+                    <span className="text-zinc-100">{item.cmd}</span>
+                  </div>
+                  <pre
+                    className={`whitespace-pre-wrap break-words pl-3 text-[11.5px] leading-5 ${
+                      item.pending
+                        ? 'text-amber-300'
+                        : item.ok
+                          ? 'text-zinc-300'
+                          : 'text-rose-300'
+                    }`}
+                  >
+                    {item.output}
+                  </pre>
+                </div>
+              ))
+            )}
+          </div>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const cmd = termCmd.trim();
+              if (!cmd || termRunning || !chat.folderPath) return;
+              setTermRunning(true);
+              setTermCmd('');
+              setCmdRecallIdx(-1);
+              try {
+                const res = await api.runTerminal(chat.id, cmd, user.id);
+                setTermHistory((prev) => [
+                  ...prev,
+                  {
+                    id: `${Date.now()}`,
+                    cmd,
+                    output: res.output,
+                    ok: res.ok,
+                    pending: res.pendingApproval,
+                  },
+                ]);
+              } catch (err) {
+                setTermHistory((prev) => [
+                  ...prev,
+                  {
+                    id: `${Date.now()}`,
+                    cmd,
+                    output: err instanceof Error ? err.message : String(err),
+                    ok: false,
+                  },
+                ]);
+              } finally {
+                setTermRunning(false);
+              }
+            }}
+            className="flex items-center gap-2 border-t border-white/[0.07] bg-[#080A0F] px-3.5 py-2.5"
+          >
+            <span className="text-emerald-400">$</span>
+            <input
+              disabled={!chat.folderPath || termRunning}
+              value={termCmd}
+              onChange={(e) => setTermCmd(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowUp' && termHistory.length > 0) {
+                  e.preventDefault();
+                  const nextIdx = Math.min(termHistory.length - 1, cmdRecallIdx + 1);
+                  setCmdRecallIdx(nextIdx);
+                  setTermCmd(termHistory[termHistory.length - 1 - nextIdx].cmd);
+                } else if (e.key === 'ArrowDown' && cmdRecallIdx >= 0) {
+                  e.preventDefault();
+                  const nextIdx = cmdRecallIdx - 1;
+                  setCmdRecallIdx(nextIdx);
+                  setTermCmd(nextIdx >= 0 ? termHistory[termHistory.length - 1 - nextIdx].cmd : '');
+                }
+              }}
+              placeholder={
+                chat.folderPath
+                  ? termRunning
+                    ? 'Running command...'
+                    : 'Enter shell command (e.g. git status, npm test)...'
+                  : 'Link a project folder first...'
+              }
+              className="flex-1 bg-transparent text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none disabled:opacity-50"
+            />
+            {termRunning && <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-400" />}
+          </form>
+        </div>
+      )}
+
+      {/* TAB 2: GIT CHANGES & ARTIFACTS */}
       {activeTab === 'changes' && (
         <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
           <div className="flex items-center justify-between">
@@ -756,7 +1115,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
           ) : (
             <div className="rounded-xl bg-[#0D1017] p-3 text-zinc-500 ring-1 ring-white/[0.06]">
               {chat.folderPath
-                ? 'Linked folder is not a git repo yet. You can still browse & edit all files in the Code tab.'
+                ? 'Linked folder is not a git repo yet. You can still edit all files in the Code tab.'
                 : 'Link a folder in the Code tab to inspect git diffs.'}
             </div>
           )}
@@ -792,52 +1151,87 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
         </div>
       )}
 
-      {/* TAB 3: INVITE (WIFI + 1-CLICK INTERNET TUNNEL) & INFO */}
+      {/* TAB 3: SECURE INVITE, VERIFIED PUBLIC TUNNEL & CHAT INFO */}
       {activeTab === 'info' && (
         <div className="flex-1 space-y-5 overflow-y-auto p-4 text-xs">
-          {/* 1-Click Share & Internet Tunnel */}
+          {/* Secure Share & Public Internet Tunnel */}
           <section className="space-y-2.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-              Invite Friends (Linux, Windows &amp; Web)
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                Invite Friends (Secure)
+              </span>
+              {isLeader && (
+                <button
+                  onClick={onRotateInvite}
+                  title="Revoke old invite tokens and generate a fresh code"
+                  className="flex items-center gap-1 text-[10.5px] text-zinc-500 hover:text-amber-300"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Reset Invite
+                </button>
+              )}
             </div>
 
             <div className="space-y-3 rounded-xl bg-[#0D1017] p-3.5 ring-1 ring-white/[0.06]">
+              {/* Primary Secure Copy Button */}
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <div className="text-[10px] uppercase tracking-wider text-zinc-500">Invite Code</div>
-                  <div className="font-mono text-base font-bold tracking-widest text-white">
-                    {chat.inviteCode}
+                  <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-zinc-500">
+                    <Lock className="h-3 w-3 text-emerald-400" />
+                    Current Host ({publicUrl ? 'Public Internet' : 'Local Wi-Fi'})
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] text-zinc-300">
+                    <span>{revealUrl ? bestShareBase : maskUrl(bestShareBase)}</span>
+                    <button
+                      onClick={() => setRevealUrl((v) => !v)}
+                      title={revealUrl ? 'Hide host URL' : 'Reveal host URL'}
+                      className="rounded p-0.5 text-zinc-500 hover:text-zinc-200"
+                    >
+                      {revealUrl ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    </button>
                   </div>
                 </div>
                 <button
-                  onClick={() => copyText('full', directJoinLink)}
-                  className="flex items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-500"
+                  onClick={() => copyText('host', bestShareBase)}
+                  className="shrink-0 rounded-lg bg-white/[0.08] px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 hover:bg-white/[0.14]"
                 >
-                  {copiedKey === 'full' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                  {copiedKey === 'full' ? 'Copied Link!' : 'Copy Invite Link'}
+                  {copiedKey === 'host' ? 'Copied!' : 'Copy Host'}
                 </button>
               </div>
 
-              <div className="rounded-lg bg-[#050608] p-2 font-mono text-[11px] text-zinc-300 break-all">
-                {directJoinLink}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => copyText('secure', secureToken)}
+                  className="flex items-center justify-center gap-1.5 rounded-xl bg-violet-600 py-2 text-xs font-semibold text-white hover:bg-violet-500"
+                >
+                  {copiedKey === 'secure' ? <Check className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                  {copiedKey === 'secure' ? 'Copied Token!' : 'Copy Secure Token'}
+                </button>
+                <button
+                  onClick={() => copyText('web', directWebLink)}
+                  className="flex items-center justify-center gap-1.5 rounded-xl bg-white/[0.07] py-2 text-xs font-medium text-zinc-200 hover:bg-white/[0.13]"
+                >
+                  {copiedKey === 'web' ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedKey === 'web' ? 'Copied Link!' : 'Copy Web Link'}
+                </button>
               </div>
 
-              <p className="text-[11px] leading-relaxed text-zinc-400">
-                Friends can paste this link inside their Workspace app&apos;s <strong>Join</strong> dialog — or open it straight in Chrome/Edge.
+              <p className="text-[11px] leading-relaxed text-zinc-500">
+                <strong>Secure Token</strong> hides your raw IP/URL visually — your friend just pastes it in Workspace → <strong>Join</strong>.
               </p>
 
               {/* Public Internet Share Tunnel */}
-              <div className="border-t border-white/[0.06] pt-3">
+              <div className="space-y-2 border-t border-white/[0.06] pt-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-1.5 font-medium text-zinc-200">
                       <Globe className={`h-3.5 w-3.5 ${publicUrl ? 'text-emerald-400' : 'text-zinc-500'}`} />
-                      Share Over Internet (Different Wi-Fi)
+                      Share Over Internet (Non-LAN)
                     </div>
                     <div className="mt-0.5 text-[10.5px] text-zinc-500">
                       {publicUrl
-                        ? `Live via ${network?.tunnel?.provider || 'tunnel'}`
-                        : 'Needed if your friend is on a different Wi-Fi / network'}
+                        ? `Verified live via ${network?.tunnel?.provider || 'tunnel'}`
+                        : 'Click Go Public so friends on any Wi-Fi can join'}
                     </div>
                   </div>
                   {publicUrl ? (
@@ -860,7 +1254,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                       onClick={async () => {
                         setTunnelLoading(true);
                         try {
-                          await onStartTunnel();
+                          await onStartTunnel(tunnelProvider);
                         } finally {
                           setTunnelLoading(false);
                         }
@@ -868,12 +1262,28 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                       className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-semibold text-black hover:bg-emerald-400 disabled:opacity-50"
                     >
                       {tunnelLoading && <Loader2 className="h-3 w-3 animate-spin" />}
-                      {tunnelLoading ? 'Opening...' : 'Go Public'}
+                      {tunnelLoading ? 'Verifying...' : 'Go Public'}
                     </button>
                   )}
                 </div>
+
+                {!publicUrl && (
+                  <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                    <span>Tunnel engine:</span>
+                    <select
+                      value={tunnelProvider}
+                      onChange={(e) => setTunnelProvider(e.target.value as typeof tunnelProvider)}
+                      className="rounded-lg border border-white/[0.08] bg-[#050608] px-2 py-1 text-[11px] text-zinc-300 focus:outline-none"
+                    >
+                      <option value="auto">Auto (Built-in Localtunnel)</option>
+                      <option value="cloudflared">Cloudflare Quick Tunnel</option>
+                      <option value="localhost.run">localhost.run (SSH)</option>
+                    </select>
+                  </div>
+                )}
+
                 {network?.tunnel?.error && (
-                  <div className="mt-2 rounded-lg bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300">
+                  <div className="rounded-lg bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300">
                     {network.tunnel.error}
                   </div>
                 )}
@@ -881,7 +1291,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
             </div>
           </section>
 
-          {/* Linked Folder & Edit Permissions */}
+          {/* Folder & Permissions */}
           <section className="space-y-2">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
               Folder &amp; Edit Permissions
@@ -929,7 +1339,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
             </div>
           </section>
 
-          {/* AI Models in This Chat */}
+          {/* AI Models in Chat */}
           <section className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
@@ -941,7 +1351,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
             </div>
             {chat.aiModels.length === 0 ? (
               <div className="rounded-xl bg-[#0D1017] p-3 text-[11px] text-zinc-500 ring-1 ring-white/[0.06]">
-                Human-only chat. Add an AI anytime later.
+                Human-only chat. Add Gemini, ChatGPT, Claude, or Ollama anytime.
               </div>
             ) : (
               <div className="space-y-1.5">

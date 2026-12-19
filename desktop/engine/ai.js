@@ -1,14 +1,31 @@
 /**
- * Real AI Execution Engine (Zero Mock/Dummy Models)
- * -------------------------------------------------
- * Supports:
- * 1. Google Gemini API (v1beta generateContent + real multi-turn Function Calling)
- * 2. Local Ollama (auto-discovered local models via /api/tags + /api/chat tool calling)
- * 3. Any OpenAI-compatible API (LM Studio, vLLM, OpenRouter, Groq, etc.)
+ * Real Multi-Model AI Execution Engine (Zero Mock/Dummy Models)
+ * -------------------------------------------------------------
+ * First-class real providers:
+ * 1. Google Gemini (@gemini, @gemini-pro) — native v1beta Function Calling
+ * 2. OpenAI ChatGPT (@chatgpt, @chatgpt-mini) — official OpenAI API tool calling
+ * 3. Anthropic Claude (@claude, @claude-haiku) — official Messages API tool_use/tool_result
+ * 4. Local Ollama (auto-discovered models via /api/tags)
+ * 5. Custom OpenAI-compatible (LM Studio, vLLM, OpenRouter, Groq)
  *
- * Crucially: when an AI is added to an existing human-to-human chat, it reads the
- * ENTIRE chat transcript from Message #1 and executes what the humans decided.
+ * Anti-Repeat & Context Discipline:
+ * - Clearly separates earlier already-handled chat turns from the LATEST message.
+ * - Lists already-completed tool actions so models NEVER repeat completed tasks when
+ *   a user later says "hello" or asks a new question.
+ * - Never prefixes model replies with "[Model Name]:".
  */
+
+const { execFileSync, execSync } = require('child_process');
+
+function hasCliBinary(bin) {
+  try {
+    const cmd = process.platform === 'win32' ? 'where' : 'which';
+    execFileSync(cmd, [bin], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const TOOL_SPECS = [
   {
@@ -92,10 +109,8 @@ const TOOL_SPECS = [
 ];
 
 async function discoverAvailableModels(settings) {
-  const models = [];
-
-  // 1. Official Gemini models
-  models.push(
+  const models = [
+    // Google Gemini
     {
       id: 'gemini:gemini-2.5-flash',
       provider: 'gemini',
@@ -103,7 +118,7 @@ async function discoverAvailableModels(settings) {
       label: 'Gemini 2.5 Flash',
       mention: '@gemini',
       ready: Boolean(settings.geminiApiKey),
-      note: settings.geminiApiKey ? 'Ready (Gemini API)' : 'Needs Gemini API key in Settings',
+      note: settings.geminiApiKey ? 'Ready · Google Gemini' : 'Add Gemini API key in Settings',
     },
     {
       id: 'gemini:gemini-2.5-pro',
@@ -112,15 +127,95 @@ async function discoverAvailableModels(settings) {
       label: 'Gemini 2.5 Pro',
       mention: '@gemini-pro',
       ready: Boolean(settings.geminiApiKey),
-      note: settings.geminiApiKey ? 'Ready (Gemini API)' : 'Needs Gemini API key in Settings',
+      note: settings.geminiApiKey ? 'Ready · Google Gemini Pro' : 'Add Gemini API key in Settings',
     },
-  );
+    // OpenAI ChatGPT
+    {
+      id: 'chatgpt:gpt-4o',
+      provider: 'chatgpt',
+      model: 'gpt-4o',
+      label: 'ChatGPT (GPT-4o)',
+      mention: '@chatgpt',
+      ready: Boolean(settings.chatgptApiKey),
+      note: settings.chatgptApiKey ? 'Ready · OpenAI' : 'Add OpenAI API key in Settings',
+    },
+    {
+      id: 'chatgpt:gpt-4o-mini',
+      provider: 'chatgpt',
+      model: 'gpt-4o-mini',
+      label: 'ChatGPT Mini (4o-mini)',
+      mention: '@chatgpt-mini',
+      ready: Boolean(settings.chatgptApiKey),
+      note: settings.chatgptApiKey ? 'Ready · OpenAI Fast' : 'Add OpenAI API key in Settings',
+    },
+    // Anthropic Claude
+    {
+      id: 'claude:claude-3-7-sonnet-latest',
+      provider: 'claude',
+      model: 'claude-3-7-sonnet-latest',
+      label: 'Claude 3.7 Sonnet',
+      mention: '@claude',
+      ready: Boolean(settings.claudeApiKey),
+      note: settings.claudeApiKey ? 'Ready · Anthropic' : 'Add Anthropic API key in Settings',
+    },
+    {
+      id: 'claude:claude-3-5-haiku-latest',
+      provider: 'claude',
+      model: 'claude-3-5-haiku-latest',
+      label: 'Claude 3.5 Haiku',
+      mention: '@claude-haiku',
+      ready: Boolean(settings.claudeApiKey),
+      note: settings.claudeApiKey ? 'Ready · Anthropic Fast' : 'Add Anthropic API key in Settings',
+    },
+    // DeepSeek V3 & R1
+    {
+      id: 'deepseek:deepseek-chat',
+      provider: 'deepseek',
+      model: 'deepseek-chat',
+      label: 'DeepSeek V3',
+      mention: '@deepseek',
+      ready: Boolean(settings.deepseekApiKey),
+      note: settings.deepseekApiKey ? 'Ready · DeepSeek V3' : 'Add DeepSeek API key in Settings',
+    },
+    {
+      id: 'deepseek:deepseek-reasoner',
+      provider: 'deepseek',
+      model: 'deepseek-reasoner',
+      label: 'DeepSeek R1 (Reasoner)',
+      mention: '@deepseek-r1',
+      ready: Boolean(settings.deepseekApiKey),
+      note: settings.deepseekApiKey ? 'Ready · DeepSeek R1 Reasoning' : 'Add DeepSeek API key in Settings',
+    },
+    // Agentic CLI Runtimes (Antigravity CLI & Claude Code CLI)
+    {
+      id: 'cli:antigravity',
+      provider: 'cli',
+      model: 'agy',
+      label: 'Antigravity CLI (agy)',
+      mention: '@antigravity',
+      ready: hasCliBinary('agy'),
+      note: hasCliBinary('agy')
+        ? 'Ready · Local Antigravity CLI Agent'
+        : 'Install `agy` CLI on host PC to enable direct CLI agent runs',
+    },
+    {
+      id: 'cli:claude-code',
+      provider: 'cli',
+      model: 'claude',
+      label: 'Claude Code CLI',
+      mention: '@claude-code',
+      ready: hasCliBinary('claude'),
+      note: hasCliBinary('claude')
+        ? 'Ready · Local Claude Code CLI Agent'
+        : 'Install `claude` CLI on host PC to enable direct CLI agent runs',
+    },
+  ];
 
-  // 2. Auto-discover real local Ollama models
+  // Auto-discover local Ollama models
   const ollamaUrl = (settings.ollamaUrl || 'http://127.0.0.1:11434').replace(/\/$/, '');
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 1200);
+    const timer = setTimeout(() => ctrl.abort(), 1100);
     const resp = await fetch(`${ollamaUrl}/api/tags`, { signal: ctrl.signal });
     clearTimeout(timer);
     if (resp.ok) {
@@ -139,67 +234,98 @@ async function discoverAvailableModels(settings) {
       }
     }
   } catch {
-    // Ollama not running locally; skip cleanly without faking models
+    // Ollama not running locally
   }
 
-  // 3. Optional OpenAI-compatible provider (LM Studio / vLLM / OpenRouter / etc.)
+  // Custom OpenAI-compatible provider
   if (settings.openaiBaseUrl && settings.openaiModel) {
     models.push({
       id: `openai:${settings.openaiModel}`,
       provider: 'openai',
       model: settings.openaiModel,
       label: settings.openaiModel,
-      mention: '@ai',
+      mention: '@custom',
       ready: true,
-      note: `Connected (${settings.openaiBaseUrl})`,
+      note: `Custom (${settings.openaiBaseUrl})`,
     });
   }
 
   return models;
 }
 
-function buildSystemInstruction(chat, catchUpMode) {
-  const folderNote = chat.folderPath
-    ? `Linked project folder on disk: \`${chat.folderPath}\` (branch \`${chat.branchName}\`). You have real tools to inspect files, edit files (with user approval), and run commands (with user approval).`
-    : 'No project folder is linked to this chat yet. If the users ask you to edit or inspect local code, let them know they can click the Folder button in the header to link one.';
+function summarizeCompletedToolHistory(messages) {
+  const completed = [];
+  for (const m of messages) {
+    if (m.senderType === 'ai' && Array.isArray(m.toolEvents)) {
+      for (const ev of m.toolEvents) {
+        if (ev.ok && ['write_file', 'run_command', 'git_commit_push'].includes(ev.tool)) {
+          completed.push(`- ${m.senderName} already ran ${ev.tool}: ${ev.preview || 'done'}`);
+        }
+      }
+    }
+  }
+  return completed.slice(-15);
+}
 
-  const catchUpRule = catchUpMode
-    ? '\n**YOU WERE JUST ADDED TO AN EXISTING HUMAN CONVERSATION.** Carefully read the ENTIRE chat history below from the very first message. Understand what the humans discussed, agreed upon, or need done, briefly summarize your understanding, and immediately carry out the work using your tools.'
+function buildSystemInstruction(chat, allMessages, catchUpMode) {
+  const folderNote = chat.folderPath
+    ? `Linked project folder: \`${chat.folderPath}\` (branch \`${chat.branchName}\`). You have tools to read, search, edit (with approval), and run commands (with approval).`
+    : 'No project folder is linked yet. If asked to read or edit local files, tell the team they can click the Code tab to link a folder.';
+
+  const completedList = summarizeCompletedToolHistory(allMessages);
+  const completedBlock = completedList.length
+    ? `\n## Already Completed Tasks (DO NOT REPEAT)\n${completedList.join('\n')}`
     : '';
 
+  const modeRule = catchUpMode
+    ? '\n## Mode: Just Added to Existing Chat\nYou were just added to an ongoing human conversation. Read the entire conversation carefully. If there is a clear pending request or coding task the humans have NOT completed yet, briefly summarize and execute it. If the chat only has casual greetings (e.g. "Hello"), simply greet the team warmly without calling unnecessary tools.'
+    : '\n## Mode: Responding to Latest @Mention Only\nRespond ONLY to the LATEST user message directed to you. Read earlier messages strictly for background context.\nCRITICAL: NEVER repeat, re-execute, or re-create files/commands from earlier turns that were already completed! If the latest message is simply "hello" or a casual check-in, reply conversationally WITHOUT calling file/write tools.';
+
   return [
-    `You are **${chat.activeModelLabel || 'AI'}**, an AI collaborator participating in a real-time group chat named "${chat.name}".`,
-    catchUpRule,
+    `You are **${chat.activeModelLabel || 'AI'}**, an AI collaborator in the group chat "${chat.name}".`,
+    modeRule,
     '',
-    '## Ground Truth & Honesty Rules',
-    '1. Never invent file paths, symbols, or command outputs. Always call `list_files`, `read_file`, or `search_code` before making claims about code.',
-    '2. When modifying code, verify your changes with `git_diff` or tests (`run_command`) when appropriate.',
-    '3. Keep responses concise, helpful, and natural for a group chat with multiple humans.',
+    '## Core Rules',
+    '1. Do NOT prefix your reply with your own name (never write "[Gemini 2.5 Flash]:" or "[ChatGPT]:"). Just reply naturally.',
+    '2. Never invent file paths or code contents — read real files via tools when asked about code.',
+    '3. Keep replies crisp, accurate, and friendly for a multiplayer coding chat.',
     '',
     '## Workspace Context',
     folderNote,
-    chat.notes ? `\n## Shared Chat Notes\n${chat.notes}` : '',
+    chat.notes ? `\n## Shared Notes\n${chat.notes}` : '',
+    completedBlock,
   ]
     .filter(Boolean)
     .join('\n');
 }
 
-function formatFullHistoryForPrompt(messages, catchUpMode) {
-  const turns = messages.map((m) => ({
-    role: m.senderType === 'ai' ? 'assistant' : 'user',
-    text:
-      m.senderType === 'ai'
-        ? `[${m.senderName}]: ${m.content}`
-        : `[${m.senderName}]: ${m.content}`,
-  }));
+function buildConversationTurns(messages, catchUpMode) {
+  const filtered = messages.filter((m) => m.senderType !== 'system');
+  const turns = filtered.map((m, idx) => {
+    const isLatest = idx === filtered.length - 1;
+    if (m.senderType === 'ai') {
+      // Do NOT add "[Model]: " prefix to assistant messages so the model doesn't mimic it!
+      return { role: 'assistant', text: m.content };
+    }
+    const tag = !catchUpMode && isLatest ? '[LATEST MESSAGE DIRECTED TO YOU] ' : '';
+    return { role: 'user', text: `${tag}${m.senderName}: ${m.content}` };
+  });
 
   if (catchUpMode) {
     turns.push({
       role: 'user',
-      text: '[System]: You have just been added to this chat. Please read the entire conversation above and carry out what the team discussed.',
+      text: 'System: You were just added to this chat. Review the conversation above and help with any pending request (or greet the team if none).',
     });
   }
   return turns;
+}
+
+function cleanAiPrefix(text, label) {
+  let out = String(text || '').trim();
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  out = out.replace(new RegExp(`^\\[${escaped}\\]:\\s*`, 'i'), '');
+  out = out.replace(/^\[(?:Gemini|ChatGPT|Claude|Ollama)[^\]]*\]:\s*/i, '');
+  return out.trim() || 'Done.';
 }
 
 async function runRealAi({
@@ -214,71 +340,117 @@ async function runRealAi({
   const thoughts = [];
   const systemPrompt = buildSystemInstruction(
     { ...chat, activeModelLabel: aiModel.label },
+    allMessages,
     catchUpMode,
   );
-  const history = formatFullHistoryForPrompt(allMessages, catchUpMode);
+  const history = buildConversationTurns(allMessages, catchUpMode);
+  const hasFolder = Boolean(chat.folderPath);
 
+  let rawResult;
   if (aiModel.provider === 'gemini') {
     if (!settings.geminiApiKey) {
-      throw new Error(
-        `Gemini API key is not set. Open Settings (⚙️) and add your GEMINI_API_KEY to use ${aiModel.label}.`,
-      );
+      throw new Error(`Gemini API key not set. Open Settings (⚙️) to add your GEMINI_API_KEY.`);
     }
-    return _runGemini({
+    rawResult = await _runGemini({
       apiKey: settings.geminiApiKey,
       model: aiModel.model,
       systemPrompt,
       history,
-      hasFolder: Boolean(chat.folderPath),
+      hasFolder,
       invokeTool,
       thoughts,
       onStatus,
     });
-  }
-
-  if (aiModel.provider === 'ollama') {
-    return _runOllama({
+  } else if (aiModel.provider === 'chatgpt') {
+    if (!settings.chatgptApiKey) {
+      throw new Error(`OpenAI API key not set. Open Settings (⚙️) to add your OpenAI key for ChatGPT.`);
+    }
+    rawResult = await _runOpenAICompat({
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: settings.chatgptApiKey,
+      model: aiModel.model,
+      systemPrompt,
+      history,
+      hasFolder,
+      invokeTool,
+      thoughts,
+      onStatus,
+    });
+  } else if (aiModel.provider === 'claude') {
+    if (!settings.claudeApiKey) {
+      throw new Error(`Anthropic API key not set. Open Settings (⚙️) to add your Claude key.`);
+    }
+    rawResult = await _runClaude({
+      apiKey: settings.claudeApiKey,
+      model: aiModel.model,
+      systemPrompt,
+      history,
+      hasFolder,
+      invokeTool,
+      thoughts,
+      onStatus,
+    });
+  } else if (aiModel.provider === 'deepseek') {
+    if (!settings.deepseekApiKey) {
+      throw new Error(`DeepSeek API key not set. Open Settings (⚙️) to add your DeepSeek key.`);
+    }
+    rawResult = await _runOpenAICompat({
+      baseUrl: 'https://api.deepseek.com/v1',
+      apiKey: settings.deepseekApiKey,
+      model: aiModel.model,
+      systemPrompt,
+      history,
+      hasFolder: hasFolder && aiModel.model !== 'deepseek-reasoner',
+      invokeTool,
+      thoughts,
+      onStatus,
+    });
+  } else if (aiModel.provider === 'cli') {
+    rawResult = await _runCliAgent({
+      bin: aiModel.model,
+      label: aiModel.label,
+      allMessages,
+      hasFolder,
+      invokeTool,
+      thoughts,
+      onStatus,
+    });
+  } else if (aiModel.provider === 'ollama') {
+    rawResult = await _runOllama({
       baseUrl: settings.ollamaUrl || 'http://127.0.0.1:11434',
       model: aiModel.model,
       systemPrompt,
       history,
-      hasFolder: Boolean(chat.folderPath),
+      hasFolder,
       invokeTool,
       thoughts,
       onStatus,
     });
-  }
-
-  if (aiModel.provider === 'openai') {
-    return _runOpenAICompat({
+  } else if (aiModel.provider === 'openai') {
+    rawResult = await _runOpenAICompat({
       baseUrl: settings.openaiBaseUrl,
       apiKey: settings.openaiApiKey,
       model: aiModel.model,
       systemPrompt,
       history,
-      hasFolder: Boolean(chat.folderPath),
+      hasFolder,
       invokeTool,
       thoughts,
       onStatus,
     });
+  } else {
+    throw new Error(`Unsupported AI provider: ${aiModel.provider}`);
   }
 
-  throw new Error(`Unsupported AI provider: ${aiModel.provider}`);
+  return {
+    content: cleanAiPrefix(rawResult.content, aiModel.label),
+    thoughts: rawResult.thoughts,
+  };
 }
 
-async function _runGemini({
-  apiKey,
-  model,
-  systemPrompt,
-  history,
-  hasFolder,
-  invokeTool,
-  thoughts,
-  onStatus,
-}) {
+async function _runGemini({ apiKey, model, systemPrompt, history, hasFolder, invokeTool, thoughts, onStatus }) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-  // Convert full chat history into Gemini contents (merging consecutive same-role turns cleanly)
   const contents = [];
   for (const item of history) {
     const role = item.role === 'assistant' ? 'model' : 'user';
@@ -288,34 +460,28 @@ async function _runGemini({
       contents.push({ role, parts: [{ text: item.text }] });
     }
   }
-  if (contents.length === 0) {
-    contents.push({ role: 'user', parts: [{ text: 'Hello!' }] });
-  }
+  if (contents.length === 0) contents.push({ role: 'user', parts: [{ text: 'Hello!' }] });
 
-  const toolsPayload = hasFolder
-    ? [{ functionDeclarations: TOOL_SPECS }]
-    : undefined;
+  const toolsPayload = hasFolder ? [{ functionDeclarations: TOOL_SPECS }] : undefined;
 
   for (let step = 0; step < 8; step += 1) {
-    onStatus('thinking', `${model} reading ${history.length} messages (step ${step + 1})...`);
-    thoughts.push(`Gemini ${model} turn ${step + 1} (${history.length} messages in context)`);
-
-    const body = {
-      systemInstruction: { parts: [{ text: systemPrompt }] },
-      contents,
-      generationConfig: { temperature: 0.25 },
-      ...(toolsPayload ? { tools: toolsPayload } : {}),
-    };
+    onStatus('thinking', `${model} thinking (step ${step + 1})...`);
+    thoughts.push(`Gemini ${model} turn ${step + 1}`);
 
     const resp = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents,
+        generationConfig: { temperature: 0.25 },
+        ...(toolsPayload ? { tools: toolsPayload } : {}),
+      }),
     });
 
     if (!resp.ok) {
       const errText = await resp.text();
-      throw new Error(`Gemini API error (${resp.status}): ${errText.slice(0, 300)}`);
+      throw new Error(`Gemini API error (${resp.status}): ${errText.slice(0, 280)}`);
     }
 
     const data = await resp.json();
@@ -325,50 +491,106 @@ async function _runGemini({
     }
 
     contents.push(candidate.content);
-
     const fnCalls = candidate.content.parts.filter((p) => p.functionCall);
     if (fnCalls.length === 0) {
-      const text = candidate.content.parts
-        .map((p) => p.text || '')
-        .join('')
-        .trim();
+      const text = candidate.content.parts.map((p) => p.text || '').join('').trim();
       return { content: text || 'Done.', thoughts: thoughts.join('\n') };
     }
 
     const fnResponseParts = [];
     for (const part of fnCalls) {
       const { name, args } = part.functionCall;
-      thoughts.push(`Calling tool ${name}(${JSON.stringify(args || {})})`);
+      thoughts.push(`Tool ${name}(${JSON.stringify(args || {})})`);
       const res = await invokeTool(name, args || {});
       fnResponseParts.push({
         functionResponse: {
           name,
-          response: {
-            ok: res.ok,
-            output: String(res.output || '').slice(0, 8000),
-          },
+          response: { ok: res.ok, output: String(res.output || '').slice(0, 8000) },
         },
       });
     }
     contents.push({ role: 'user', parts: fnResponseParts });
   }
 
-  return {
-    content: 'Completed maximum tool steps for this turn. Let me know if you want me to continue.',
-    thoughts: thoughts.join('\n'),
-  };
+  return { content: 'Finished max tool steps for this turn.', thoughts: thoughts.join('\n') };
 }
 
-async function _runOllama({
-  baseUrl,
-  model,
-  systemPrompt,
-  history,
-  hasFolder,
-  invokeTool,
-  thoughts,
-  onStatus,
-}) {
+async function _runClaude({ apiKey, model, systemPrompt, history, hasFolder, invokeTool, thoughts, onStatus }) {
+  const endpoint = 'https://api.anthropic.com/v1/messages';
+
+  // Anthropic requires alternating user/assistant messages starting with user
+  const messages = [];
+  for (const item of history) {
+    const role = item.role === 'assistant' ? 'assistant' : 'user';
+    if (messages.length === 0 && role === 'assistant') continue;
+    if (messages.length > 0 && messages[messages.length - 1].role === role) {
+      messages[messages.length - 1].content += `\n${item.text}`;
+    } else {
+      messages.push({ role, content: item.text });
+    }
+  }
+  if (messages.length === 0) messages.push({ role: 'user', content: 'Hello!' });
+
+  const tools = hasFolder
+    ? TOOL_SPECS.map((t) => ({
+        name: t.name,
+        description: t.description,
+        input_schema: t.parameters,
+      }))
+    : undefined;
+
+  for (let step = 0; step < 8; step += 1) {
+    onStatus('thinking', `Claude (${model}) thinking (step ${step + 1})...`);
+    thoughts.push(`Claude ${model} turn ${step + 1}`);
+
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 4096,
+        system: systemPrompt,
+        messages,
+        ...(tools ? { tools } : {}),
+      }),
+    });
+
+    if (!resp.ok) {
+      const errText = await resp.text();
+      throw new Error(`Anthropic API error (${resp.status}): ${errText.slice(0, 280)}`);
+    }
+
+    const data = await resp.json();
+    const blocks = data.content || [];
+    messages.push({ role: 'assistant', content: blocks });
+
+    const toolUses = blocks.filter((b) => b.type === 'tool_use');
+    if (toolUses.length === 0) {
+      const text = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
+      return { content: text || 'Done.', thoughts: thoughts.join('\n') };
+    }
+
+    const toolResults = [];
+    for (const tu of toolUses) {
+      thoughts.push(`Tool ${tu.name}(${JSON.stringify(tu.input || {})})`);
+      const res = await invokeTool(tu.name, tu.input || {});
+      toolResults.push({
+        type: 'tool_result',
+        tool_use_id: tu.id,
+        content: JSON.stringify({ ok: res.ok, output: String(res.output || '').slice(0, 8000) }),
+      });
+    }
+    messages.push({ role: 'user', content: toolResults });
+  }
+
+  return { content: 'Finished max tool steps for this turn.', thoughts: thoughts.join('\n') };
+}
+
+async function _runOllama({ baseUrl, model, systemPrompt, history, hasFolder, invokeTool, thoughts, onStatus }) {
   const endpoint = `${baseUrl.replace(/\/$/, '')}/api/chat`;
   const messages = [
     { role: 'system', content: systemPrompt },
@@ -397,7 +619,6 @@ async function _runOllama({
     if (calls.length === 0) {
       return { content: (msg.content || '').trim() || 'Done.', thoughts: thoughts.join('\n') };
     }
-
     for (const tc of calls) {
       const name = tc.function?.name;
       let args = tc.function?.arguments || {};
@@ -408,7 +629,7 @@ async function _runOllama({
           args = {};
         }
       }
-      thoughts.push(`Calling tool ${name}`);
+      thoughts.push(`Tool ${name}`);
       const res = await invokeTool(name, args);
       messages.push({
         role: 'tool',
@@ -419,17 +640,7 @@ async function _runOllama({
   return { content: 'Finished local model steps.', thoughts: thoughts.join('\n') };
 }
 
-async function _runOpenAICompat({
-  baseUrl,
-  apiKey,
-  model,
-  systemPrompt,
-  history,
-  hasFolder,
-  invokeTool,
-  thoughts,
-  onStatus,
-}) {
+async function _runOpenAICompat({ baseUrl, apiKey, model, systemPrompt, history, hasFolder, invokeTool, thoughts, onStatus }) {
   const endpoint = `${baseUrl.replace(/\/$/, '')}/chat/completions`;
   const messages = [
     { role: 'system', content: systemPrompt },
@@ -437,7 +648,7 @@ async function _runOpenAICompat({
   ];
   const tools = hasFolder ? TOOL_SPECS.map((fn) => ({ type: 'function', function: fn })) : undefined;
 
-  for (let step = 0; step < 6; step += 1) {
+  for (let step = 0; step < 8; step += 1) {
     onStatus('thinking', `${model} thinking (step ${step + 1})...`);
     thoughts.push(`${model} turn ${step + 1}`);
     const resp = await fetch(endpoint, {
@@ -450,10 +661,13 @@ async function _runOpenAICompat({
     });
     if (!resp.ok) {
       const errText = await resp.text();
-      throw new Error(`Model API error (${resp.status}): ${errText.slice(0, 260)}`);
+      throw new Error(`API error (${resp.status}): ${errText.slice(0, 260)}`);
     }
     const data = await resp.json();
     const msg = data.choices?.[0]?.message || {};
+    if (msg.reasoning_content) {
+      thoughts.push(`[Reasoning] ${String(msg.reasoning_content).slice(0, 1200)}`);
+    }
     messages.push(msg);
 
     const calls = msg.tool_calls || [];
@@ -468,7 +682,7 @@ async function _runOpenAICompat({
       } catch {
         args = {};
       }
-      thoughts.push(`Calling tool ${name}`);
+      thoughts.push(`Tool ${name}`);
       const res = await invokeTool(name, args);
       messages.push({
         role: 'tool',
@@ -478,6 +692,29 @@ async function _runOpenAICompat({
     }
   }
   return { content: 'Finished steps.', thoughts: thoughts.join('\n') };
+}
+
+async function _runCliAgent({ bin, label, allMessages, hasFolder, invokeTool, thoughts, onStatus }) {
+  if (!hasFolder) {
+    return {
+      content: `Link a project folder in the **Code** tab first so **${label}** can run directly inside your codebase.`,
+      thoughts: 'Skipped CLI invocation: no folder linked.',
+    };
+  }
+  const latest = [...allMessages].reverse().find((m) => m.senderType === 'human');
+  const directive = latest ? latest.content.replace(/@[a-zA-Z0-9_-]+/g, '').trim() : 'Inspect project status';
+  const safePrompt = directive.replace(/"/g, '\\"');
+  const cmd = bin === 'claude' ? `claude -p "${safePrompt}"` : `${bin} "${safePrompt}"`;
+
+  onStatus('tool_call', `${label} executing in codebase...`);
+  thoughts.push(`Delegating to local CLI binary: ${cmd}`);
+  const res = await invokeTool('run_command', { command: cmd });
+  return {
+    content: res.ok
+      ? `\`\`\`text\n${String(res.output || '').slice(0, 6000)}\n\`\`\``
+      : `CLI run stopped or returned non-zero:\n\`\`\`text\n${String(res.output || '').slice(0, 3000)}\n\`\`\``,
+    thoughts: thoughts.join('\n'),
+  };
 }
 
 module.exports = {

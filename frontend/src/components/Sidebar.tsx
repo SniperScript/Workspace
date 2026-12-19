@@ -207,9 +207,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-[13px] font-medium text-zinc-100">
-                    {chat.name}
-                  </span>
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-[13px] font-medium text-zinc-100">
+                      {chat.name}
+                    </span>
+                    {chat.department && (
+                      <span className="shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 text-[9.5px] font-medium text-zinc-400">
+                        {chat.department}
+                      </span>
+                    )}
+                  </div>
                   <span className="shrink-0 text-[10px] text-zinc-600">
                     {shortTime(chat.lastActivityAt)}
                   </span>

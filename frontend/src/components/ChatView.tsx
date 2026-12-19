@@ -129,13 +129,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
 }) => {
   const [draft, setDraft] = useState('');
   const [replyTo, setReplyTo] = useState<Message | null>(null);
-  // '' means pure human message; selecting a modelId sends message & triggers that AI
-  const [selectedAiId, setSelectedAiId] = useState<string>('');
   const [sending, setSending] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
   const [decidingId, setDecidingId] = useState<string | null>(null);
+  const [mentionIdx, setMentionIdx] = useState(0);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     if (externalDraftAppend) {
@@ -144,16 +144,33 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
   }, [externalDraftAppend, onConsumeExternalDraft]);
 
-  // Reset AI target if removed from chat
-  useEffect(() => {
-    if (selectedAiId && !chat.aiModels.some((m) => m.id === selectedAiId)) {
-      setSelectedAiId('');
-    }
-  }, [chat.aiModels, selectedAiId]);
-
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, approvals.length, status.state]);
+
+  // Detect active @mention query at end of draft for autocomplete popup
+  const mentionQueryMatch = draft.match(/(?:^|\s)@([a-zA-Z0-9_-]*)$/);
+  const mentionSuggestions = mentionQueryMatch
+    ? chat.aiModels.filter(
+        (m) =>
+          m.mention.toLowerCase().includes(`@${mentionQueryMatch[1].toLowerCase()}`) ||
+          m.label.toLowerCase().includes(mentionQueryMatch[1].toLowerCase()),
+      )
+    : [];
+
+  const insertMention = (mention: string) => {
+    if (mentionQueryMatch) {
+      const updated = draft.replace(/(?:^|\s)@[a-zA-Z0-9_-]*$/, (match) => {
+        const leading = match.startsWith(' ') ? ' ' : '';
+        return `${leading}${mention} `;
+      });
+      setDraft(updated);
+    } else {
+      setDraft((prev) => (prev ? `${mention} ${prev}` : `${mention} `));
+    }
+    setMentionIdx(0);
+    textareaRef.current?.focus();
+  };
 
   const pendingApprovals = approvals.filter((a) => a.status === 'pending');
   const msgById = Object.fromEntries(messages.map((m) => [m.id, m]));
@@ -174,7 +191,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       await onSendMessage({
         content: trimmed,
         replyToId: replyTo?.id || null,
-        invokeModelId: selectedAiId || null,
+        invokeModelId: null, // Strict @mention-only triggering!
       });
       setDraft('');
       setReplyTo(null);
@@ -469,9 +486,34 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
       )}
 
-      {/* Ultra-Simple Input Bar */}
+      {/* Ultra-Simple Input Bar with Interactive @mention Autocomplete */}
       <form onSubmit={handleSubmit} className="px-4 pb-4 pt-2">
-        <div className="mx-auto max-w-3xl rounded-2xl border border-white/[0.08] bg-[#0B0D12] px-3 py-2 focus-within:border-white/[0.18]">
+        <div className="relative mx-auto max-w-3xl rounded-2xl border border-white/[0.08] bg-[#0B0D12] px-3 py-2 focus-within:border-white/[0.18]">
+          {/* @mention Autocomplete Popup */}
+          {mentionSuggestions.length > 0 && (
+            <div className="absolute bottom-full left-2 mb-2 w-72 overflow-hidden rounded-xl border border-white/[0.1] bg-[#0E1119] p-1 shadow-2xl">
+              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                Mention AI Model
+              </div>
+              {mentionSuggestions.map((m, idx) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    insertMention(m.mention);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
+                    idx === mentionIdx ? 'bg-violet-600/25 text-white' : 'text-zinc-300 hover:bg-white/[0.05]'
+                  }`}
+                >
+                  <span className="font-medium">{m.label}</span>
+                  <span className="font-mono text-[11px] text-violet-300">{m.mention}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
           {replyTo && (
             <div className="mb-2 flex items-center justify-between rounded-lg bg-white/[0.04] px-2.5 py-1 text-xs text-zinc-400">
               <span className="truncate">
@@ -484,49 +526,60 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </div>
           )}
 
-          <div className="flex items-end gap-2">
-            {/* Only show AI selector chip IF at least 1 AI model is in this chat */}
-            {chat.aiModels.length > 0 && (
-              <select
-                value={selectedAiId}
-                onChange={(e) => setSelectedAiId(e.target.value)}
-                title="Choose whether this message is human-only or asks an AI"
-                className={`h-9 shrink-0 rounded-xl px-2.5 text-xs font-medium focus:outline-none ${
-                  selectedAiId
-                    ? 'bg-violet-600/25 text-violet-200 ring-1 ring-violet-500/40'
-                    : 'bg-white/[0.05] text-zinc-400'
-                }`}
-              >
-                <option value="" className="bg-[#0B0D12] text-zinc-200">
-                  Chat only
-                </option>
-                {chat.aiModels.map((m) => (
-                  <option key={m.id} value={m.id} className="bg-[#0B0D12] text-violet-200">
-                    Ask {m.label}
-                  </option>
-                ))}
-              </select>
-            )}
+          {/* Subtle quick @mention pills only when AI models are in this chat */}
+          {chat.aiModels.length > 0 && (
+            <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] text-zinc-600">Call AI:</span>
+              {chat.aiModels.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => insertMention(m.mention)}
+                  className="rounded-md bg-white/[0.04] px-2 py-0.5 font-mono text-[10.5px] text-violet-300 ring-1 ring-white/[0.06] transition hover:bg-violet-600/20 hover:text-white"
+                >
+                  {m.mention}
+                </button>
+              ))}
+            </div>
+          )}
 
+          <div className="flex items-end gap-2">
             <textarea
+              ref={textareaRef}
               rows={1}
               value={draft}
               onChange={(e) => {
                 setDraft(e.target.value);
+                setMentionIdx(0);
                 onTyping(e.target.value.length > 0);
               }}
               onKeyDown={(e) => {
+                if (mentionSuggestions.length > 0) {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setMentionIdx((i) => (i + 1) % mentionSuggestions.length);
+                    return;
+                  }
+                  if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setMentionIdx((i) => (i - 1 + mentionSuggestions.length) % mentionSuggestions.length);
+                    return;
+                  }
+                  if (e.key === 'Tab' || e.key === 'Enter') {
+                    e.preventDefault();
+                    insertMention(mentionSuggestions[mentionIdx].mention);
+                    return;
+                  }
+                }
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
                   handleSubmit();
                 }
               }}
               placeholder={
-                selectedAiId
-                  ? 'Ask AI to do something...'
-                  : chat.aiModels.length > 0
-                    ? `Message ${chat.name} (or type ${chat.aiModels[0].mention})...`
-                    : `Message ${chat.name}...`
+                chat.aiModels.length > 0
+                  ? `Message ${chat.name} (mention ${chat.aiModels.map((m) => m.mention).slice(0, 3).join(', ')} to ask AI)...`
+                  : `Message ${chat.name}...`
               }
               className="max-h-32 min-h-[36px] flex-1 resize-none bg-transparent py-1.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
             />

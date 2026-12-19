@@ -1,7 +1,17 @@
 import React, { useState } from 'react';
-import { FolderOpen, Globe, KeyRound, Sparkles, X } from 'lucide-react';
+import { Building2, FolderOpen, Globe, KeyRound, Sparkles, Terminal, X } from 'lucide-react';
 import { parseInviteInput } from '../api';
 import type { AiModel, Chat, SettingsData } from '../types';
+
+const DEPARTMENTS = [
+  'Engineering',
+  'Backend',
+  'Frontend',
+  'DevOps',
+  'QA & Security',
+  'Incident',
+  'General',
+];
 
 const Modal: React.FC<{ title: string; onClose: () => void; children: React.ReactNode }> = ({
   title,
@@ -9,10 +19,13 @@ const Modal: React.FC<{ title: string; onClose: () => void; children: React.Reac
   children,
 }) => (
   <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-    <div className="w-full max-w-md rounded-2xl border border-white/[0.08] bg-[#0C0E14] shadow-2xl">
+    <div className="w-full max-w-lg rounded-2xl border border-white/[0.08] bg-[#0C0E14] shadow-2xl">
       <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
         <h3 className="text-sm font-semibold text-white">{title}</h3>
-        <button onClick={onClose} className="rounded-lg p-1 text-zinc-500 hover:bg-white/[0.06] hover:text-white">
+        <button
+          onClick={onClose}
+          className="rounded-lg p-1 text-zinc-500 hover:bg-white/[0.06] hover:text-white"
+        >
           <X className="h-4 w-4" />
         </button>
       </div>
@@ -22,44 +35,68 @@ const Modal: React.FC<{ title: string; onClose: () => void; children: React.Reac
 );
 
 export const NewChatModal: React.FC<{
-  onCreate: (payload: { name: string; folderPath?: string }) => Promise<void>;
+  onCreate: (payload: { name: string; folderPath?: string; department?: string }) => Promise<void>;
   onClose: () => void;
 }> = ({ onCreate, onClose }) => {
   const isDesktop = Boolean(window.workspaceDesktop?.isDesktop);
   const [name, setName] = useState('');
+  const [department, setDepartment] = useState('Engineering');
   const [folderPath, setFolderPath] = useState('');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    await onCreate({ name: name.trim(), folderPath: folderPath.trim() || undefined });
+    await onCreate({
+      name: name.trim(),
+      department,
+      folderPath: folderPath.trim() || undefined,
+    });
     onClose();
   };
 
   return (
-    <Modal title="New Chat" onClose={onClose}>
+    <Modal title="New Team Channel" onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-        <div>
-          <label className="mb-1.5 block font-medium text-zinc-300">Chat Name</label>
-          <input
-            autoFocus
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Weekend App, Bug Squash, Alex & Sam"
-            className="w-full rounded-xl border border-white/[0.08] bg-[#050608] px-3 py-2.5 text-sm text-white focus:border-violet-500/50 focus:outline-none"
-          />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block font-medium text-zinc-300">Channel Name</label>
+            <input
+              autoFocus
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. auth-service, release-v2, incident-402"
+              className="w-full rounded-xl border border-white/[0.08] bg-[#050608] px-3 py-2.5 text-sm text-white focus:border-violet-500/50 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 flex items-center gap-1 font-medium text-zinc-300">
+              <Building2 className="h-3 w-3 text-violet-400" />
+              Department
+            </label>
+            <select
+              value={department}
+              onChange={(e) => setDepartment(e.target.value)}
+              className="w-full rounded-xl border border-white/[0.08] bg-[#050608] px-2.5 py-2.5 text-xs text-white focus:border-violet-500/50 focus:outline-none"
+            >
+              {DEPARTMENTS.map((dept) => (
+                <option key={dept} value={dept}>
+                  {dept}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         <div>
           <label className="mb-1.5 block font-medium text-zinc-300">
-            Project Folder <span className="text-zinc-500">(optional — link now or later)</span>
+            Codebase Folder <span className="text-zinc-500">(optional — link now or later)</span>
           </label>
           <div className="flex gap-2">
             <input
               value={folderPath}
               onChange={(e) => setFolderPath(e.target.value)}
-              placeholder="/path/to/your/project"
+              placeholder="/path/to/repository"
               className="flex-1 rounded-xl border border-white/[0.08] bg-[#050608] px-3 py-2 font-mono text-xs text-zinc-200 focus:border-violet-500/50 focus:outline-none"
             />
             {isDesktop && (
@@ -79,15 +116,22 @@ export const NewChatModal: React.FC<{
         </div>
 
         <p className="text-[11px] text-zinc-500">
-          Chats start human-only. You can click <strong>Add AI</strong> anytime later.
+          Channels start human-only. Click <strong>Add AI</strong> anytime later to bring in Gemini, ChatGPT, Claude, DeepSeek, or CLI agents.
         </p>
 
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-xl px-3.5 py-2 text-zinc-400 hover:bg-white/[0.05]">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl px-3.5 py-2 text-zinc-400 hover:bg-white/[0.05]"
+          >
             Cancel
           </button>
-          <button type="submit" className="rounded-xl bg-violet-600 px-4 py-2 font-semibold text-white hover:bg-violet-500">
-            Create Chat
+          <button
+            type="submit"
+            className="rounded-xl bg-violet-600 px-4 py-2 font-semibold text-white hover:bg-violet-500"
+          >
+            Create Channel
           </button>
         </div>
       </form>
@@ -97,12 +141,13 @@ export const NewChatModal: React.FC<{
 
 export const JoinChatModal: React.FC<{
   currentHostUrl: string;
-  onJoin: (payload: { hostUrl: string; inviteCode: string }) => Promise<void>;
+  onJoin: (payload: { hostUrl: string; inviteCode: string; joinSecret: string }) => Promise<void>;
   onClose: () => void;
 }> = ({ currentHostUrl, onJoin, onClose }) => {
   const [pasteBox, setPasteBox] = useState('');
   const [hostUrl, setHostUrl] = useState(currentHostUrl);
   const [code, setCode] = useState('');
+  const [joinSecret, setJoinSecret] = useState('');
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState('');
 
@@ -111,6 +156,7 @@ export const JoinChatModal: React.FC<{
     const parsed = parseInviteInput(value);
     if (parsed.hostUrl) setHostUrl(parsed.hostUrl);
     if (parsed.inviteCode) setCode(parsed.inviteCode);
+    if (parsed.joinSecret) setJoinSecret(parsed.joinSecret);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -120,7 +166,7 @@ export const JoinChatModal: React.FC<{
     setJoining(true);
     setError('');
     try {
-      await onJoin({ hostUrl: hostUrl.trim(), inviteCode: cleanCode });
+      await onJoin({ hostUrl: hostUrl.trim(), inviteCode: cleanCode, joinSecret });
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -130,17 +176,18 @@ export const JoinChatModal: React.FC<{
   };
 
   return (
-    <Modal title="Join a Friend's Chat" onClose={onClose}>
+    <Modal title="Join a Teammate's Channel" onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
         <div>
           <label className="mb-1.5 block font-medium text-zinc-300">
-            Paste Invite Link <span className="text-zinc-500">(fills Host &amp; Code automatically)</span>
+            Paste Secure Token or Invite Link{' '}
+            <span className="text-zinc-500">(auto-fills Host &amp; Code)</span>
           </label>
           <input
             autoFocus
             value={pasteBox}
             onChange={(e) => handleSmartPaste(e.target.value)}
-            placeholder="e.g. https://xxxx.lhr.life/?join=CHW682 or http://192.168.1.10:4848/?join=CHW682"
+            placeholder="ws1:... or https://xxxx.loca.lt/?join=XSN2MV"
             className="w-full rounded-xl border border-white/[0.08] bg-[#050608] px-3 py-2 font-mono text-xs text-zinc-200 focus:border-violet-500/50 focus:outline-none"
           />
         </div>
@@ -154,7 +201,7 @@ export const JoinChatModal: React.FC<{
             <input
               value={hostUrl}
               onChange={(e) => setHostUrl(e.target.value)}
-              placeholder="http://192.168.x.x:4848 or https://..."
+              placeholder="https://xxxx.loca.lt or http://192.168.x.x:4848"
               className="w-full rounded-xl border border-white/[0.08] bg-[#050608] px-3 py-2 font-mono text-xs text-white focus:border-violet-500/50 focus:outline-none"
             />
           </div>
@@ -164,14 +211,14 @@ export const JoinChatModal: React.FC<{
               required
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
-              placeholder="CHW682"
+              placeholder="XSN2MV"
               className="w-full rounded-xl border border-white/[0.08] bg-[#050608] px-3 py-2 font-mono text-sm tracking-widest text-white focus:border-violet-500/50 focus:outline-none"
             />
           </div>
         </div>
 
         <p className="text-[11px] leading-relaxed text-zinc-500">
-          Joining from another PC? Enter your friend&apos;s Host URL (from their <strong>Invite &amp; Info</strong> panel). If you&apos;re on different Wi-Fi networks, ask them to click <strong>Go Public</strong> first.
+          On different Wi-Fi networks? Ask the host to open <strong>Invite &amp; Info</strong> → click <strong>Go Public</strong> → <strong>Copy Secure Token</strong>.
         </p>
 
         {error && (
@@ -181,7 +228,11 @@ export const JoinChatModal: React.FC<{
         )}
 
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-xl px-3.5 py-2 text-zinc-400 hover:bg-white/[0.05]">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl px-3.5 py-2 text-zinc-400 hover:bg-white/[0.05]"
+          >
             Cancel
           </button>
           <button
@@ -189,13 +240,30 @@ export const JoinChatModal: React.FC<{
             disabled={joining || !code.trim()}
             className="rounded-xl bg-emerald-500 px-4 py-2 font-semibold text-black hover:bg-emerald-400 disabled:opacity-50"
           >
-            {joining ? 'Connecting...' : 'Join Chat'}
+            {joining ? 'Connecting...' : 'Join Channel'}
           </button>
         </div>
       </form>
     </Modal>
   );
 };
+
+function providerAccent(provider: AiModel['provider']): string {
+  switch (provider) {
+    case 'gemini':
+      return 'text-violet-400';
+    case 'chatgpt':
+      return 'text-emerald-400';
+    case 'claude':
+      return 'text-amber-400';
+    case 'deepseek':
+      return 'text-sky-400';
+    case 'cli':
+      return 'text-rose-400';
+    default:
+      return 'text-zinc-300';
+  }
+}
 
 export const AddAiModal: React.FC<{
   chat: Chat;
@@ -208,8 +276,8 @@ export const AddAiModal: React.FC<{
   const [addingId, setAddingId] = useState<string | null>(null);
 
   return (
-    <Modal title={`Add AI to "${chat.name}"`} onClose={onClose}>
-      <div className="space-y-4 text-xs">
+    <Modal title={`Add AI Models & CLI Agents to "${chat.name}"`} onClose={onClose}>
+      <div className="max-h-[75vh] space-y-4 overflow-y-auto pr-1 text-xs">
         {chat.messageCount > 0 && (
           <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-violet-500/25 bg-violet-500/[0.08] p-3">
             <input
@@ -224,7 +292,7 @@ export const AddAiModal: React.FC<{
                 {chat.messageCount === 1 ? 'message' : 'messages'}) &amp; act now
               </div>
               <p className="mt-0.5 text-[11px] text-zinc-400">
-                The AI will read every message from the beginning of this human chat and execute what you discussed.
+                Ingests the full discussion from Message #1 without repeating already-completed tasks. Afterward, it answers only when called with <code>@mention</code>.
               </p>
             </div>
           </label>
@@ -233,21 +301,29 @@ export const AddAiModal: React.FC<{
         <div className="space-y-2">
           {models.map((m) => {
             const alreadyIn = chat.aiModels.some((x) => x.id === m.id);
+            const isCli = m.provider === 'cli';
             return (
               <div
                 key={m.id}
-                className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-[#07090D] p-3"
+                className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-[#07090D] p-3"
               >
-                <div>
+                <div className="min-w-0">
                   <div className="flex items-center gap-1.5 font-medium text-white">
-                    <Sparkles className="h-3.5 w-3.5 text-violet-400" />
-                    {m.label}
+                    {isCli ? (
+                      <Terminal className={`h-3.5 w-3.5 shrink-0 ${providerAccent(m.provider)}`} />
+                    ) : (
+                      <Sparkles className={`h-3.5 w-3.5 shrink-0 ${providerAccent(m.provider)}`} />
+                    )}
+                    <span className="truncate">{m.label}</span>
+                    <code className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                      {m.mention}
+                    </code>
                   </div>
-                  <div className="mt-0.5 text-[11px] text-zinc-500">{m.note}</div>
+                  <div className="mt-0.5 truncate text-[11px] text-zinc-500">{m.note}</div>
                 </div>
 
                 {alreadyIn ? (
-                  <span className="rounded-lg bg-white/[0.06] px-2.5 py-1 text-[11px] text-zinc-400">
+                  <span className="shrink-0 rounded-lg bg-white/[0.06] px-2.5 py-1 text-[11px] text-zinc-400">
                     Added
                   </span>
                 ) : m.ready ? (
@@ -262,17 +338,21 @@ export const AddAiModal: React.FC<{
                         setAddingId(null);
                       }
                     }}
-                    className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
+                    className="shrink-0 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
                   >
                     Add
                   </button>
+                ) : isCli ? (
+                  <span className="shrink-0 rounded-lg bg-white/[0.04] px-2.5 py-1 text-[10.5px] text-zinc-500">
+                    CLI Not Found
+                  </span>
                 ) : (
                   <button
                     onClick={() => {
                       onClose();
                       onOpenSettings();
                     }}
-                    className="rounded-lg bg-white/[0.08] px-2.5 py-1.5 text-[11px] font-medium text-amber-300 hover:bg-white/[0.14]"
+                    className="shrink-0 rounded-lg bg-white/[0.08] px-2.5 py-1.5 text-[11px] font-medium text-amber-300 hover:bg-white/[0.14]"
                   >
                     Set API Key
                   </button>
@@ -290,6 +370,9 @@ export const SettingsModal: React.FC<{
   settings: SettingsData;
   onSave: (payload: {
     geminiApiKey?: string;
+    chatgptApiKey?: string;
+    claudeApiKey?: string;
+    deepseekApiKey?: string;
     ollamaUrl?: string;
     openaiBaseUrl?: string;
     openaiApiKey?: string;
@@ -298,6 +381,9 @@ export const SettingsModal: React.FC<{
   onClose: () => void;
 }> = ({ settings, onSave, onClose }) => {
   const [geminiApiKey, setGeminiApiKey] = useState('');
+  const [chatgptApiKey, setChatgptApiKey] = useState('');
+  const [claudeApiKey, setClaudeApiKey] = useState('');
+  const [deepseekApiKey, setDeepseekApiKey] = useState('');
   const [ollamaUrl, setOllamaUrl] = useState(settings.ollamaUrl);
   const [openaiBaseUrl, setOpenaiBaseUrl] = useState(settings.openaiBaseUrl);
   const [openaiApiKey, setOpenaiApiKey] = useState('');
@@ -310,6 +396,9 @@ export const SettingsModal: React.FC<{
     try {
       await onSave({
         ...(geminiApiKey.trim() ? { geminiApiKey: geminiApiKey.trim() } : {}),
+        ...(chatgptApiKey.trim() ? { chatgptApiKey: chatgptApiKey.trim() } : {}),
+        ...(claudeApiKey.trim() ? { claudeApiKey: claudeApiKey.trim() } : {}),
+        ...(deepseekApiKey.trim() ? { deepseekApiKey: deepseekApiKey.trim() } : {}),
         ollamaUrl: ollamaUrl.trim(),
         openaiBaseUrl: openaiBaseUrl.trim(),
         ...(openaiApiKey.trim() ? { openaiApiKey: openaiApiKey.trim() } : {}),
@@ -322,30 +411,87 @@ export const SettingsModal: React.FC<{
   };
 
   return (
-    <Modal title="AI Providers" onClose={onClose}>
-      <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+    <Modal title="AI Providers & API Keys" onClose={onClose}>
+      <form onSubmit={handleSubmit} className="max-h-[75vh] space-y-3.5 overflow-y-auto pr-1 text-xs">
         <div>
           <label className="mb-1 flex items-center justify-between font-medium text-zinc-300">
             <span className="flex items-center gap-1.5">
               <KeyRound className="h-3.5 w-3.5 text-violet-400" />
-              Google Gemini API Key
+              Google Gemini (@gemini, @gemini-pro)
             </span>
             <span className={settings.geminiConfigured ? 'text-emerald-400' : 'text-zinc-500'}>
-              {settings.geminiConfigured ? `Saved (${settings.geminiApiKeyMasked})` : 'Not configured'}
+              {settings.geminiConfigured ? `Saved (${settings.geminiApiKeyMasked})` : 'Not set'}
             </span>
           </label>
           <input
             type="password"
             value={geminiApiKey}
             onChange={(e) => setGeminiApiKey(e.target.value)}
-            placeholder="Paste AI Studio GEMINI_API_KEY..."
+            placeholder="AIza... (Google AI Studio key)"
             className="w-full rounded-xl border border-white/[0.08] bg-[#050608] px-3 py-2 text-white focus:border-violet-500/50 focus:outline-none"
           />
         </div>
 
         <div>
+          <label className="mb-1 flex items-center justify-between font-medium text-zinc-300">
+            <span className="flex items-center gap-1.5">
+              <KeyRound className="h-3.5 w-3.5 text-emerald-400" />
+              OpenAI ChatGPT (@chatgpt, @chatgpt-mini)
+            </span>
+            <span className={settings.chatgptConfigured ? 'text-emerald-400' : 'text-zinc-500'}>
+              {settings.chatgptConfigured ? `Saved (${settings.chatgptApiKeyMasked})` : 'Not set'}
+            </span>
+          </label>
+          <input
+            type="password"
+            value={chatgptApiKey}
+            onChange={(e) => setChatgptApiKey(e.target.value)}
+            placeholder="sk-... (OpenAI API key)"
+            className="w-full rounded-xl border border-white/[0.08] bg-[#050608] px-3 py-2 text-white focus:border-emerald-500/50 focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label className="mb-1 flex items-center justify-between font-medium text-zinc-300">
+            <span className="flex items-center gap-1.5">
+              <KeyRound className="h-3.5 w-3.5 text-amber-400" />
+              Anthropic Claude (@claude, @claude-haiku)
+            </span>
+            <span className={settings.claudeConfigured ? 'text-emerald-400' : 'text-zinc-500'}>
+              {settings.claudeConfigured ? `Saved (${settings.claudeApiKeyMasked})` : 'Not set'}
+            </span>
+          </label>
+          <input
+            type="password"
+            value={claudeApiKey}
+            onChange={(e) => setClaudeApiKey(e.target.value)}
+            placeholder="sk-ant-... (Anthropic API key)"
+            className="w-full rounded-xl border border-white/[0.08] bg-[#050608] px-3 py-2 text-white focus:border-amber-500/50 focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label className="mb-1 flex items-center justify-between font-medium text-zinc-300">
+            <span className="flex items-center gap-1.5">
+              <KeyRound className="h-3.5 w-3.5 text-sky-400" />
+              DeepSeek V3 &amp; R1 (@deepseek, @deepseek-r1)
+            </span>
+            <span className={settings.deepseekConfigured ? 'text-emerald-400' : 'text-zinc-500'}>
+              {settings.deepseekConfigured ? `Saved (${settings.deepseekApiKeyMasked})` : 'Not set'}
+            </span>
+          </label>
+          <input
+            type="password"
+            value={deepseekApiKey}
+            onChange={(e) => setDeepseekApiKey(e.target.value)}
+            placeholder="sk-... (DeepSeek platform API key)"
+            className="w-full rounded-xl border border-white/[0.08] bg-[#050608] px-3 py-2 text-white focus:border-sky-500/50 focus:outline-none"
+          />
+        </div>
+
+        <div>
           <label className="mb-1 block font-medium text-zinc-300">
-            Local Ollama URL <span className="text-zinc-500">(auto-detects local models)</span>
+            Local Ollama URL <span className="text-zinc-500">(auto-detects local air-gapped models)</span>
           </label>
           <input
             value={ollamaUrl}
@@ -356,7 +502,7 @@ export const SettingsModal: React.FC<{
 
         <div className="space-y-2 border-t border-white/[0.06] pt-3">
           <div className="text-[11px] font-medium text-zinc-400">
-            Optional: OpenAI-Compatible Endpoint (LM Studio, vLLM, OpenRouter)
+            Custom OpenAI-Compatible Endpoint (LM Studio, vLLM, OpenRouter, Groq)
           </div>
           <input
             value={openaiBaseUrl}
@@ -375,14 +521,18 @@ export const SettingsModal: React.FC<{
               type="password"
               value={openaiApiKey}
               onChange={(e) => setOpenaiApiKey(e.target.value)}
-              placeholder="API key (if needed)"
+              placeholder="API key (optional)"
               className="rounded-xl border border-white/[0.08] bg-[#050608] px-3 py-2 text-white focus:border-violet-500/50 focus:outline-none"
             />
           </div>
         </div>
 
         <div className="flex justify-end gap-2 pt-1">
-          <button type="button" onClick={onClose} className="rounded-xl px-3.5 py-2 text-zinc-400 hover:bg-white/[0.05]">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl px-3.5 py-2 text-zinc-400 hover:bg-white/[0.05]"
+          >
             Cancel
           </button>
           <button
@@ -390,7 +540,7 @@ export const SettingsModal: React.FC<{
             disabled={saving}
             className="rounded-xl bg-violet-600 px-4 py-2 font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
           >
-            Save
+            Save Providers
           </button>
         </div>
       </form>
