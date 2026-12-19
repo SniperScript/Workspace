@@ -10,3 +10,4 @@ backend/workspace_data.db
 .directory
 .env
 .env.*
+.~lock.*
