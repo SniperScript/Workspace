@@ -1,25 +1,107 @@
 @import "tailwindcss";
 
+:root {
+  --ws-bg-activity: #06080C;
+  --ws-bg-sidebar: #0A0D14;
+  --ws-bg-canvas: #0D1017;
+  --ws-bg-header: #0A0D14;
+  --ws-bg-panel: #0B0E16;
+  --ws-bg-elevated: #131824;
+  --ws-bg-card: #111520;
+  --ws-bg-input: #121723;
+  --ws-bg-hover: rgba(255, 255, 255, 0.055);
+  --ws-bg-statusbar: #07090E;
+  --ws-bubble-me: #132620;
+  --ws-bubble-me-border: rgba(16, 185, 129, 0.28);
+  --ws-bubble-peer: #151A27;
+  --ws-border: rgba(255, 255, 255, 0.075);
+  --ws-border-strong: rgba(255, 255, 255, 0.14);
+  --ws-text: #F4F6FB;
+  --ws-text-secondary: #CBD5E1;
+  --ws-text-muted: #7C889E;
+  --ws-accent: #7C3AED;
+  --ws-accent-hover: #8B5CF6;
+  --ws-accent-soft: rgba(139, 92, 246, 0.16);
+  --ws-accent-fg: #FFFFFF;
+  --ws-accent-text: #C4B5FD;
+}
+
 @layer base {
   html,
   body,
   #root {
-    background-color: #050608;
-    color: #f4f4f5;
+    background-color: var(--ws-bg-canvas);
+    color: var(--ws-text);
+    height: 100%;
+    width: 100%;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(161, 161, 170, 0.18) transparent;
+    scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
   }
 }
 
+.ws-activity {
+  background-color: var(--ws-bg-activity);
+  border-color: var(--ws-border);
+}
+
+.ws-sidebar {
+  background-color: var(--ws-bg-sidebar);
+  border-color: var(--ws-border);
+}
+
+.ws-canvas {
+  background-color: var(--ws-bg-canvas);
+}
+
+.ws-header {
+  background-color: var(--ws-bg-header);
+  border-color: var(--ws-border);
+}
+
+.ws-panel {
+  background-color: var(--ws-bg-panel);
+  border-color: var(--ws-border);
+}
+
+.ws-card {
+  background-color: var(--ws-bg-card);
+  border-color: var(--ws-border);
+}
+
+.ws-elevated {
+  background-color: var(--ws-bg-elevated);
+  border-color: var(--ws-border-strong);
+}
+
+.ws-input {
+  background-color: var(--ws-bg-input);
+  border-color: var(--ws-border-strong);
+  color: var(--ws-text);
+}
+
+.ws-accent-btn {
+  background-color: var(--ws-accent);
+  color: var(--ws-accent-fg);
+}
+
+.ws-accent-btn:hover:not(:disabled) {
+  background-color: var(--ws-accent-hover);
+}
+
+.ws-accent-soft {
+  background-color: var(--ws-accent-soft);
+  color: var(--ws-accent-text);
+}
+
 .code-scroll::-webkit-scrollbar {
-  height: 6px;
-  width: 6px;
+  height: 7px;
+  width: 7px;
 }
 
 .code-scroll::-webkit-scrollbar-thumb {
-  background: rgba(161, 161, 170, 0.22);
+  background: rgba(148, 163, 184, 0.26);
   border-radius: 9999px;
 }

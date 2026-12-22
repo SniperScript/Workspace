@@ -28,12 +28,12 @@ async function startEmbeddedHub() {
 function createWindow(port) {
   const iconPath = path.join(__dirname, 'assets', 'icon.png');
   mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 780,
-    minWidth: 820,
-    minHeight: 560,
+    width: 1360,
+    height: 860,
+    minWidth: 920,
+    minHeight: 620,
     title: 'Workspace',
-    backgroundColor: '#050608',
+    backgroundColor: '#0D1017',
     autoHideMenuBar: true,
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {

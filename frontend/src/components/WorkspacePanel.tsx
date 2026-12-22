@@ -20,6 +20,7 @@ import {
   MessageSquare,
   MessageSquareShare,
   Minimize2,
+  Palette,
   RefreshCw,
   RotateCcw,
   Save,
@@ -76,6 +77,7 @@ interface WorkspacePanelProps {
   onStopTunnel: () => Promise<TunnelState>;
   onRotateInvite: () => Promise<void>;
   onMentionFileInChat: (filePath: string) => void;
+  onOpenThemeStudio: () => void;
 }
 
 const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
@@ -110,14 +112,14 @@ const TreeItem: React.FC<{
         <button
           onClick={() => onToggleDir(node.path)}
           style={{ paddingLeft: `${8 + depth * 12}px` }}
-          className="flex w-full items-center gap-1.5 rounded-lg py-1 pr-2 text-left text-xs text-zinc-400 transition hover:bg-white/[0.04] hover:text-zinc-200"
+          className="flex w-full items-center gap-1.5 rounded-lg py-1.5 pr-2 text-left text-xs text-[var(--ws-text-secondary)] transition hover:bg-[var(--ws-bg-hover)] hover:text-[var(--ws-text)]"
         >
           {isOpen ? (
-            <ChevronDown className="h-3 w-3 shrink-0 text-zinc-500" />
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--ws-text-muted)]" />
           ) : (
-            <ChevronRight className="h-3 w-3 shrink-0 text-zinc-500" />
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--ws-text-muted)]" />
           )}
-          <Folder className="h-3.5 w-3.5 shrink-0 text-amber-400/80" />
+          <Folder className="h-3.5 w-3.5 shrink-0 text-amber-500" />
           <span className="truncate">{node.name}</span>
         </button>
         {isOpen &&
@@ -141,13 +143,17 @@ const TreeItem: React.FC<{
     <button
       onClick={() => onSelectFile(node.path)}
       style={{ paddingLeft: `${20 + depth * 12}px` }}
-      className={`flex w-full items-center gap-1.5 rounded-lg py-1 pr-2 text-left text-xs transition ${
+      className={`flex w-full items-center gap-1.5 rounded-lg py-1.5 pr-2 text-left text-xs transition ${
         active
-          ? 'bg-violet-500/20 font-medium text-white'
-          : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
+          ? 'bg-[var(--ws-accent-soft)] font-semibold text-[var(--ws-text)]'
+          : 'text-[var(--ws-text-secondary)] hover:bg-[var(--ws-bg-hover)] hover:text-[var(--ws-text)]'
       }`}
     >
-      <FileCode2 className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-violet-300' : 'text-zinc-500'}`} />
+      <FileCode2
+        className={`h-3.5 w-3.5 shrink-0 ${
+          active ? 'text-[var(--ws-accent-text)]' : 'text-[var(--ws-text-muted)]'
+        }`}
+      />
       <span className="truncate">{node.name}</span>
     </button>
   );
@@ -192,6 +198,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
   onStopTunnel,
   onRotateInvite,
   onMentionFileInChat,
+  onOpenThemeStudio,
 }) => {
   const isDesktop = Boolean(window.workspaceDesktop?.isDesktop);
   const isLeader = chat.leaderUserId === user.id;
@@ -289,7 +296,6 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
       setSaveNotice('');
       setRemoteUpdateNotice(null);
 
-      // If already open in tabs, just focus it
       if (openTabs.some((t) => t.path === relPath)) return;
 
       setOpenTabs((prev) => [
@@ -430,19 +436,19 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
       style={fullScreen ? undefined : { width: `${widthPercent}%` }}
       className={
         fullScreen
-          ? 'fixed inset-0 z-40 flex h-screen w-screen flex-col bg-[#050608]'
-          : 'flex h-full min-w-[360px] shrink-0 flex-col border-l border-white/[0.07] bg-[#08090C]'
+          ? 'ws-panel fixed inset-0 z-40 flex h-screen w-screen flex-col'
+          : 'ws-panel flex h-full min-w-[380px] shrink-0 flex-col border-l'
       }
     >
       {/* Top Bar */}
-      <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] bg-[#06070A] px-3 py-2">
-        <div className="flex items-center gap-1 rounded-xl bg-[#0D1017] p-1 ring-1 ring-white/[0.06]">
+      <div className="ws-header flex items-center justify-between gap-2 border-b px-3.5 py-2.5">
+        <div className="ws-card flex items-center gap-1 rounded-xl border p-1">
           <button
             onClick={() => onChangeTab('code')}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
               activeTab === 'code'
-                ? 'bg-violet-600/25 text-white'
-                : 'text-zinc-400 hover:text-zinc-200'
+                ? 'ws-accent-soft text-[var(--ws-text)]'
+                : 'text-[var(--ws-text-muted)] hover:text-[var(--ws-text)]'
             }`}
           >
             <Code2 className="h-3.5 w-3.5" />
@@ -450,10 +456,10 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
           </button>
           <button
             onClick={() => onChangeTab('terminal')}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
               activeTab === 'terminal'
-                ? 'bg-violet-600/25 text-white'
-                : 'text-zinc-400 hover:text-zinc-200'
+                ? 'ws-accent-soft text-[var(--ws-text)]'
+                : 'text-[var(--ws-text-muted)] hover:text-[var(--ws-text)]'
             }`}
           >
             <Terminal className="h-3.5 w-3.5" />
@@ -461,10 +467,10 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
           </button>
           <button
             onClick={() => onChangeTab('changes')}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
               activeTab === 'changes'
-                ? 'bg-violet-600/25 text-white'
-                : 'text-zinc-400 hover:text-zinc-200'
+                ? 'ws-accent-soft text-[var(--ws-text)]'
+                : 'text-[var(--ws-text-muted)] hover:text-[var(--ws-text)]'
             }`}
           >
             <FileDiff className="h-3.5 w-3.5" />
@@ -472,10 +478,10 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
           </button>
           <button
             onClick={() => onChangeTab('info')}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
               activeTab === 'info'
-                ? 'bg-violet-600/25 text-white'
-                : 'text-zinc-400 hover:text-zinc-200'
+                ? 'ws-accent-soft text-[var(--ws-text)]'
+                : 'text-[var(--ws-text-muted)] hover:text-[var(--ws-text)]'
             }`}
           >
             <Users className="h-3.5 w-3.5" />
@@ -487,7 +493,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
           {fullScreen && (
             <button
               onClick={onToggleFullScreen}
-              className="flex items-center gap-1.5 rounded-lg bg-violet-600/20 px-2.5 py-1 text-xs font-medium text-violet-200 ring-1 ring-violet-500/35 hover:bg-violet-600/30"
+              className="ws-accent-soft flex items-center gap-1.5 rounded-xl border border-[var(--ws-border-strong)] px-3 py-1.5 text-xs font-semibold hover:brightness-110"
             >
               <MessageSquare className="h-3.5 w-3.5" />
               Back to Chat
@@ -495,16 +501,16 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
           )}
           <button
             onClick={onToggleFullScreen}
-            title={fullScreen ? 'Exit full screen' : 'Full screen editor'}
-            className="flex items-center gap-1 rounded-lg p-1.5 text-zinc-400 transition hover:bg-white/[0.06] hover:text-white"
+            title={fullScreen ? 'Exit full screen (Esc)' : 'Full screen editor'}
+            className="flex items-center gap-1 rounded-lg p-1.5 text-[var(--ws-text-muted)] transition hover:bg-[var(--ws-bg-hover)] hover:text-[var(--ws-text)]"
           >
-            {fullScreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            {fullScreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </button>
           {!fullScreen && (
             <button
               onClick={onClose}
               title="Close panel"
-              className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-white/[0.06] hover:text-white"
+              className="rounded-lg p-1.5 text-[var(--ws-text-muted)] transition hover:bg-[var(--ws-bg-hover)] hover:text-[var(--ws-text)]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -517,17 +523,19 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {!chat.folderPath ? (
             <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
-              <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/10 ring-1 ring-emerald-500/25">
-                <FolderOpen className="h-6 w-6 text-emerald-400" />
+              <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-500/30 bg-emerald-500/10">
+                <FolderOpen className="h-7 w-7 text-emerald-500" />
               </div>
-              <h3 className="text-sm font-semibold text-white">Link a Project Folder to Code</h3>
-              <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-zinc-400">
+              <h3 className="text-base font-semibold text-[var(--ws-text)]">
+                Link a Project Folder to Code
+              </h3>
+              <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-[var(--ws-text-muted)]">
                 Browse files, edit code with syntax highlighting, and collaborate live with teammates &amp; AI.
               </p>
               {isDesktop ? (
                 <button
                   onClick={() => onPickFolder()}
-                  className="mt-4 flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-black hover:bg-emerald-400"
+                  className="mt-4 flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-black hover:bg-emerald-400"
                 >
                   <FolderOpen className="h-4 w-4" />
                   Choose Folder on PC...
@@ -538,7 +546,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                     value={manualFolder}
                     onChange={(e) => setManualFolder(e.target.value)}
                     placeholder="/path/to/your/project"
-                    className="flex-1 rounded-xl border border-white/[0.08] bg-[#050608] px-3 py-2 font-mono text-xs text-white focus:outline-none"
+                    className="ws-input flex-1 rounded-xl border px-3 py-2 font-mono text-xs focus:outline-none"
                   />
                   <button
                     onClick={() => onPickFolder(manualFolder)}
@@ -553,37 +561,40 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
             <div className="flex min-h-0 flex-1 overflow-hidden">
               {/* Collapsible File Tree */}
               {showTree && (
-                <div className="flex w-52 shrink-0 flex-col border-r border-white/[0.06] bg-[#06070A]">
-                  <div className="flex items-center justify-between gap-1 border-b border-white/[0.05] px-2.5 py-2">
-                    <span className="truncate font-mono text-[10.5px] font-medium text-zinc-400" title={chat.folderPath}>
+                <div className="ws-sidebar flex w-56 shrink-0 flex-col border-r">
+                  <div className="flex items-center justify-between gap-1 border-b border-[var(--ws-border)] px-3 py-2">
+                    <span
+                      className="truncate font-mono text-[11px] font-semibold text-[var(--ws-text-secondary)]"
+                      title={chat.folderPath}
+                    >
                       {chat.folderPath.split(/[\\/]/).filter(Boolean).pop() || 'Explorer'}
                     </span>
                     <div className="flex items-center gap-0.5">
                       <button
                         onClick={() => setCreatingFile((v) => !v)}
                         title="New File"
-                        className="rounded p-1 text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200"
+                        className="rounded p-1 text-[var(--ws-text-muted)] hover:bg-[var(--ws-bg-hover)] hover:text-[var(--ws-text)]"
                       >
                         <FilePlus2 className="h-3.5 w-3.5" />
                       </button>
                       <button
                         onClick={loadTree}
                         title="Refresh files"
-                        className="rounded p-1 text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200"
+                        className="rounded p-1 text-[var(--ws-text-muted)] hover:bg-[var(--ws-bg-hover)] hover:text-[var(--ws-text)]"
                       >
                         <RefreshCw className={`h-3.5 w-3.5 ${treeLoading ? 'animate-spin' : ''}`} />
                       </button>
                     </div>
                   </div>
 
-                  <div className="border-b border-white/[0.05] p-2">
-                    <div className="flex items-center gap-1.5 rounded-lg bg-[#0D1017] px-2 py-1 ring-1 ring-white/[0.06]">
-                      <Search className="h-3 w-3 text-zinc-500" />
+                  <div className="border-b border-[var(--ws-border)] p-2">
+                    <div className="ws-input flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5">
+                      <Search className="h-3.5 w-3.5 text-[var(--ws-text-muted)]" />
                       <input
                         value={treeFilter}
                         onChange={(e) => setTreeFilter(e.target.value)}
                         placeholder="Search files..."
-                        className="w-full bg-transparent text-[11px] text-zinc-200 placeholder:text-zinc-600 focus:outline-none"
+                        className="w-full bg-transparent text-xs text-[var(--ws-text)] placeholder:text-[var(--ws-text-muted)] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -600,26 +611,26 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                         await loadTree();
                         openFile(p);
                       }}
-                      className="border-b border-white/[0.06] bg-violet-500/[0.08] p-2"
+                      className="border-b border-[var(--ws-border)] bg-[var(--ws-accent-soft)] p-2"
                     >
                       <input
                         autoFocus
                         value={newFilePath}
                         onChange={(e) => setNewFilePath(e.target.value)}
                         placeholder="src/file.ts"
-                        className="w-full rounded-md border border-white/[0.1] bg-[#050608] px-2 py-1 font-mono text-[11px] text-white focus:outline-none"
+                        className="ws-input w-full rounded-md border px-2 py-1 font-mono text-xs focus:outline-none"
                       />
                       <div className="mt-1.5 flex justify-end gap-1">
                         <button
                           type="button"
                           onClick={() => setCreatingFile(false)}
-                          className="rounded px-2 py-0.5 text-[10px] text-zinc-400 hover:text-white"
+                          className="rounded px-2 py-0.5 text-[11px] text-[var(--ws-text-muted)] hover:text-[var(--ws-text)]"
                         >
                           Cancel
                         </button>
                         <button
                           type="submit"
-                          className="rounded bg-violet-600 px-2 py-0.5 text-[10px] font-semibold text-white"
+                          className="ws-accent-btn rounded px-2.5 py-0.5 text-[11px] font-semibold"
                         >
                           Create
                         </button>
@@ -627,9 +638,9 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                     </form>
                   )}
 
-                  <div className="flex-1 overflow-y-auto p-1.5">
+                  <div className="code-scroll flex-1 overflow-y-auto p-1.5">
                     {filteredTree.length === 0 ? (
-                      <div className="px-2 py-6 text-center text-[11px] text-zinc-600">
+                      <div className="px-2 py-6 text-center text-xs text-[var(--ws-text-muted)]">
                         No files found.
                       </div>
                     ) : (
@@ -652,20 +663,22 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
               )}
 
               {/* Editor Workspace Area */}
-              <div className="relative flex min-w-0 flex-1 flex-col bg-[#040507]">
+              <div className="ws-canvas relative flex min-w-0 flex-1 flex-col">
                 {/* Multi-File Tabs + Editor Controls */}
-                <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] bg-[#080A0F] px-2">
+                <div className="ws-header flex items-center justify-between gap-2 border-b px-2.5">
                   <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1.5">
                     <button
                       onClick={() => setShowTree((v) => !v)}
                       title={showTree ? 'Hide explorer' : 'Show explorer'}
-                      className="shrink-0 rounded-md p-1.5 text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200"
+                      className="shrink-0 rounded-lg p-1.5 text-[var(--ws-text-muted)] hover:bg-[var(--ws-bg-hover)] hover:text-[var(--ws-text)]"
                     >
-                      <Folder className="h-3.5 w-3.5" />
+                      <Folder className="h-4 w-4" />
                     </button>
 
                     {openTabs.length === 0 ? (
-                      <span className="px-2 text-xs text-zinc-500">Pick a file from the explorer</span>
+                      <span className="px-2 text-xs text-[var(--ws-text-muted)]">
+                        Pick a file from the explorer
+                      </span>
                     ) : (
                       openTabs.map((tab) => {
                         const isActive = tab.path === activeFilePath;
@@ -676,23 +689,27 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                             key={tab.path}
                             onClick={() => setActiveFilePath(tab.path)}
                             title={tab.path}
-                            className={`group flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs transition ${
+                            className={`group flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs transition ${
                               isActive
-                                ? 'bg-[#141824] text-white ring-1 ring-white/[0.09]'
-                                : 'text-zinc-500 hover:bg-white/[0.04] hover:text-zinc-300'
+                                ? 'border-[var(--ws-border-strong)] bg-[var(--ws-bg-elevated)] font-semibold text-[var(--ws-text)]'
+                                : 'border-transparent text-[var(--ws-text-muted)] hover:bg-[var(--ws-bg-hover)] hover:text-[var(--ws-text)]'
                             }`}
                           >
-                            <FileCode2 className={`h-3 w-3 ${isActive ? 'text-violet-400' : 'text-zinc-600'}`} />
-                            <span className="max-w-[140px] truncate font-mono text-[11.5px]">{name}</span>
-                            {tabDirty && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />}
+                            <FileCode2
+                              className={`h-3.5 w-3.5 ${
+                                isActive ? 'text-[var(--ws-accent-text)]' : 'text-[var(--ws-text-muted)]'
+                              }`}
+                            />
+                            <span className="max-w-[150px] truncate font-mono text-xs">{name}</span>
+                            {tabDirty && <span className="h-2 w-2 rounded-full bg-amber-400" />}
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
                                 closeFileTab(tab.path);
                               }}
-                              className="rounded p-0.5 text-zinc-600 opacity-60 hover:bg-white/[0.1] hover:text-white group-hover:opacity-100"
+                              className="rounded p-0.5 text-[var(--ws-text-muted)] opacity-60 hover:bg-[var(--ws-bg-hover)] hover:text-[var(--ws-text)] group-hover:opacity-100"
                             >
-                              <X className="h-2.5 w-2.5" />
+                              <X className="h-3 w-3" />
                             </button>
                           </div>
                         );
@@ -703,83 +720,84 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                   {/* Right Editor Controls */}
                   <div className="flex shrink-0 items-center gap-1.5 py-1">
                     {saveNotice && (
-                      <span className="text-[11px] font-medium text-emerald-400">{saveNotice}</span>
+                      <span className="text-xs font-medium text-emerald-500">{saveNotice}</span>
                     )}
                     {activeFileTab && (
                       <>
                         <button
                           onClick={() => onMentionFileInChat(activeFileTab.path)}
                           title="Mention file in chat"
-                          className="flex items-center gap-1 rounded-lg bg-white/[0.05] px-2 py-1 text-[11px] text-zinc-300 hover:bg-white/[0.1] hover:text-white"
+                          className="flex items-center gap-1 rounded-lg border border-[var(--ws-border)] bg-[var(--ws-bg-card)] px-2 py-1 text-xs text-[var(--ws-text-secondary)] hover:bg-[var(--ws-bg-hover)] hover:text-[var(--ws-text)]"
                         >
-                          <MessageSquareShare className="h-3 w-3 text-violet-400" />
+                          <MessageSquareShare className="h-3.5 w-3.5 text-[var(--ws-accent-text)]" />
                         </button>
                         <button
                           disabled={!isDirty || savingFile}
                           onClick={handleSaveFile}
                           title="Save (Ctrl+S)"
-                          className="flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-black transition hover:bg-emerald-400 disabled:opacity-35"
+                          className="flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1 text-xs font-semibold text-black transition hover:bg-emerald-400 disabled:opacity-35"
                         >
-                          <Save className="h-3 w-3" />
+                          <Save className="h-3.5 w-3.5" />
                           {savingFile ? '...' : 'Save'}
                         </button>
                       </>
                     )}
                     <button
                       onClick={() => setShowEditorSettings((v) => !v)}
-                      title="Editor Settings (Font, Theme, Wrap, Tab Size)"
+                      title="Editor Settings (Font, Wrap, Tab Size, Theme Studio)"
                       className={`rounded-lg p-1.5 transition ${
                         showEditorSettings
-                          ? 'bg-violet-500/20 text-violet-300'
-                          : 'text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200'
+                          ? 'ws-accent-soft'
+                          : 'text-[var(--ws-text-muted)] hover:bg-[var(--ws-bg-hover)] hover:text-[var(--ws-text)]'
                       }`}
                     >
-                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      <SlidersHorizontal className="h-4 w-4" />
                     </button>
                   </div>
                 </div>
 
                 {/* Editor Settings Popover */}
                 {showEditorSettings && (
-                  <div className="absolute right-3 top-11 z-30 w-64 space-y-3 rounded-2xl border border-white/[0.1] bg-[#0D1017] p-3.5 text-xs shadow-2xl">
-                    <div className="flex items-center justify-between font-semibold text-white">
+                  <div className="ws-elevated absolute right-3 top-12 z-30 w-68 space-y-3 rounded-2xl border p-4 text-xs shadow-2xl">
+                    <div className="flex items-center justify-between font-semibold text-[var(--ws-text)]">
                       <span>Editor Settings</span>
-                      <button onClick={() => setShowEditorSettings(false)} className="text-zinc-500 hover:text-white">
-                        <X className="h-3.5 w-3.5" />
+                      <button
+                        onClick={() => setShowEditorSettings(false)}
+                        className="text-[var(--ws-text-muted)] hover:text-[var(--ws-text)]"
+                      >
+                        <X className="h-4 w-4" />
                       </button>
                     </div>
 
-                    <div>
-                      <label className="mb-1 block text-[11px] text-zinc-400">Color Theme</label>
-                      <div className="grid grid-cols-3 gap-1">
-                        {(['obsidian', 'tokyo', 'emerald'] as const).map((th) => (
-                          <button
-                            key={th}
-                            onClick={() => updateEditorSettings({ theme: th })}
-                            className={`rounded-lg py-1 text-[11px] capitalize transition ${
-                              editorSettings.theme === th
-                                ? 'bg-violet-600 font-semibold text-white'
-                                : 'bg-white/[0.05] text-zinc-400 hover:text-white'
-                            }`}
-                          >
-                            {th}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                    <button
+                      onClick={() => {
+                        setShowEditorSettings(false);
+                        onOpenThemeStudio();
+                      }}
+                      className="ws-accent-soft flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--ws-border-strong)] py-2 text-xs font-semibold transition hover:brightness-110"
+                    >
+                      <Palette className="h-3.5 w-3.5" />
+                      Open Theme Studio (8 Themes)
+                    </button>
 
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] text-zinc-400">Font Size ({editorSettings.fontSize}px)</span>
+                      <span className="text-[var(--ws-text-secondary)]">
+                        Font Size ({editorSettings.fontSize}px)
+                      </span>
                       <div className="flex items-center gap-1">
                         <button
-                          onClick={() => updateEditorSettings({ fontSize: Math.max(11, editorSettings.fontSize - 1) })}
-                          className="rounded bg-white/[0.07] px-2 py-0.5 text-zinc-200 hover:bg-white/[0.14]"
+                          onClick={() =>
+                            updateEditorSettings({ fontSize: Math.max(11, editorSettings.fontSize - 1) })
+                          }
+                          className="rounded-lg border border-[var(--ws-border-strong)] bg-[var(--ws-bg-card)] px-2.5 py-0.5 text-[var(--ws-text)] hover:bg-[var(--ws-bg-hover)]"
                         >
                           -
                         </button>
                         <button
-                          onClick={() => updateEditorSettings({ fontSize: Math.min(20, editorSettings.fontSize + 1) })}
-                          className="rounded bg-white/[0.07] px-2 py-0.5 text-zinc-200 hover:bg-white/[0.14]"
+                          onClick={() =>
+                            updateEditorSettings({ fontSize: Math.min(22, editorSettings.fontSize + 1) })
+                          }
+                          className="rounded-lg border border-[var(--ws-border-strong)] bg-[var(--ws-bg-card)] px-2.5 py-0.5 text-[var(--ws-text)] hover:bg-[var(--ws-bg-hover)]"
                         >
                           +
                         </button>
@@ -787,16 +805,16 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                     </div>
 
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] text-zinc-400">Tab Size</span>
+                      <span className="text-[var(--ws-text-secondary)]">Tab Size</span>
                       <div className="flex gap-1">
                         {[2, 4].map((sz) => (
                           <button
                             key={sz}
                             onClick={() => updateEditorSettings({ tabSize: sz })}
-                            className={`rounded px-2.5 py-0.5 text-[11px] ${
+                            className={`rounded-lg px-2.5 py-0.5 text-xs font-medium ${
                               editorSettings.tabSize === sz
-                                ? 'bg-violet-600 text-white'
-                                : 'bg-white/[0.06] text-zinc-400'
+                                ? 'ws-accent-btn'
+                                : 'border border-[var(--ws-border)] bg-[var(--ws-bg-card)] text-[var(--ws-text-muted)]'
                             }`}
                           >
                             {sz}
@@ -805,7 +823,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                       </div>
                     </div>
 
-                    <label className="flex cursor-pointer items-center justify-between text-[11px] text-zinc-300">
+                    <label className="flex cursor-pointer items-center justify-between text-[var(--ws-text-secondary)]">
                       <span>Word Wrap</span>
                       <input
                         type="checkbox"
@@ -815,7 +833,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                       />
                     </label>
 
-                    <label className="flex cursor-pointer items-center justify-between text-[11px] text-zinc-300">
+                    <label className="flex cursor-pointer items-center justify-between text-[var(--ws-text-secondary)]">
                       <span>Line Numbers</span>
                       <input
                         type="checkbox"
@@ -828,7 +846,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                 )}
 
                 {remoteUpdateNotice && remoteUpdateNotice.path === activeFilePath && (
-                  <div className="flex items-center justify-between border-b border-amber-500/25 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-200">
+                  <div className="flex items-center justify-between border-b border-amber-500/30 bg-amber-500/15 px-3 py-1.5 text-xs text-amber-500">
                     <span>
                       <strong>{remoteUpdateNotice.by}</strong> saved updates to this file.
                     </span>
@@ -837,13 +855,17 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                         setOpenTabs((prev) =>
                           prev.map((t) =>
                             t.path === remoteUpdateNotice.path
-                              ? { ...t, savedContent: remoteUpdateNotice.content, content: remoteUpdateNotice.content }
+                              ? {
+                                  ...t,
+                                  savedContent: remoteUpdateNotice.content,
+                                  content: remoteUpdateNotice.content,
+                                }
                               : t,
                           ),
                         );
                         setRemoteUpdateNotice(null);
                       }}
-                      className="rounded bg-amber-400 px-2 py-0.5 text-[10px] font-semibold text-black"
+                      className="rounded bg-amber-400 px-2 py-0.5 text-[11px] font-semibold text-black"
                     >
                       Reload
                     </button>
@@ -851,13 +873,13 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                 )}
 
                 {activeFileTab?.error && (
-                  <div className="border-b border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                  <div className="border-b border-rose-500/30 bg-rose-500/15 px-3 py-2 text-xs text-rose-400">
                     {activeFileTab.error}
                   </div>
                 )}
 
                 {activeFileTab?.loading ? (
-                  <div className="flex flex-1 items-center justify-center text-xs text-zinc-500">
+                  <div className="flex flex-1 items-center justify-center text-xs text-[var(--ws-text-muted)]">
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                     Opening {activeFileTab.path}...
                   </div>
@@ -874,26 +896,33 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                     onSave={handleSaveFile}
                   />
                 ) : (
-                  <div className="flex flex-1 flex-col items-center justify-center p-6 text-center text-xs text-zinc-500">
-                    <Code2 className="mb-2.5 h-9 w-9 text-zinc-700" />
-                    <p className="font-medium text-zinc-300">Peaceful VS Code-Style Editor</p>
-                    <p className="mt-1 max-w-xs leading-relaxed">
-                      Open multiple files in tabs, edit with full syntax highlighting, press{' '}
-                      <code className="rounded bg-white/[0.07] px-1 py-0.5 text-zinc-300">Ctrl+F</code> to find,{' '}
-                      <code className="rounded bg-white/[0.07] px-1 py-0.5 text-zinc-300">Ctrl+S</code> to save, or click{' '}
-                      <strong>Full Screen</strong> above.
+                  <div className="flex flex-1 flex-col items-center justify-center p-6 text-center text-xs text-[var(--ws-text-muted)]">
+                    <Code2 className="mb-3 h-10 w-10 opacity-40" />
+                    <p className="text-sm font-semibold text-[var(--ws-text)]">
+                      VS Code-Grade Embedded Editor
+                    </p>
+                    <p className="mt-1.5 max-w-xs leading-relaxed">
+                      Open multiple files in tabs, edit with themed syntax highlighting, press{' '}
+                      <code className="rounded bg-[var(--ws-accent-soft)] px-1.5 py-0.5 text-[var(--ws-accent-text)]">
+                        Ctrl+F
+                      </code>{' '}
+                      to find,{' '}
+                      <code className="rounded bg-[var(--ws-accent-soft)] px-1.5 py-0.5 text-[var(--ws-accent-text)]">
+                        Ctrl+S
+                      </code>{' '}
+                      to save, or click <strong>Full Screen</strong> above.
                     </p>
                   </div>
                 )}
 
-                {/* VS Code-style Bottom Status Bar */}
-                <div className="flex items-center justify-between border-t border-white/[0.06] bg-[#07090D] px-3 py-1 font-mono text-[10.5px] text-zinc-500">
+                {/* Editor Footer Strip */}
+                <div className="ws-header flex items-center justify-between border-t px-3 py-1 font-mono text-[11px] text-[var(--ws-text-muted)]">
                   <div className="flex items-center gap-3">
-                    <span className="flex items-center gap-1 text-emerald-400/90">
+                    <span className="flex items-center gap-1 text-emerald-500">
                       <GitBranch className="h-3 w-3" />
                       {chat.branchName}
                     </span>
-                    {activeFileTab && <span>{activeFileTab.path}</span>}
+                    {activeFileTab && <span className="truncate">{activeFileTab.path}</span>}
                   </div>
                   <div className="flex items-center gap-3">
                     {activeFileTab && <span>{detectLanguageLabel(activeFileTab.path)}</span>}
@@ -909,10 +938,10 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
 
       {/* TAB 1.5: INTEGRATED CODEBASE TERMINAL */}
       {activeTab === 'terminal' && (
-        <div className="flex min-h-0 flex-1 flex-col bg-[#040507] font-mono text-xs">
-          <div className="flex items-center justify-between border-b border-white/[0.06] bg-[#080A0F] px-3.5 py-2">
-            <div className="flex min-w-0 items-center gap-2 text-[11px] text-zinc-400">
-              <Terminal className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+        <div className="ws-canvas flex min-h-0 flex-1 flex-col font-mono text-xs">
+          <div className="ws-header flex items-center justify-between border-b px-3.5 py-2">
+            <div className="flex min-w-0 items-center gap-2 text-xs text-[var(--ws-text-secondary)]">
+              <Terminal className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
               <span className="truncate">
                 {chat.folderPath || 'No folder linked — link a folder in Code tab'}
               </span>
@@ -920,16 +949,16 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
             {termHistory.length > 0 && (
               <button
                 onClick={() => setTermHistory([])}
-                className="rounded px-2 py-0.5 text-[10.5px] text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200"
+                className="rounded-lg px-2 py-0.5 text-[11px] text-[var(--ws-text-muted)] hover:bg-[var(--ws-bg-hover)] hover:text-[var(--ws-text)]"
               >
                 Clear
               </button>
             )}
           </div>
 
-          <div className="code-scroll flex-1 space-y-3 overflow-y-auto p-3.5">
+          <div className="code-scroll flex-1 space-y-3 overflow-y-auto p-4">
             {termHistory.length === 0 ? (
-              <div className="text-[11.5px] leading-relaxed text-zinc-600">
+              <div className="text-xs leading-relaxed text-[var(--ws-text-muted)]">
                 Integrated Workspace Terminal ({chat.branchName}).
                 <br />
                 Run builds, tests, git commands, or linters directly inside your linked codebase.
@@ -937,17 +966,17 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
             ) : (
               termHistory.map((item) => (
                 <div key={item.id} className="space-y-1">
-                  <div className="flex items-center gap-2 text-emerald-400">
+                  <div className="flex items-center gap-2 text-emerald-500">
                     <span>$</span>
-                    <span className="text-zinc-100">{item.cmd}</span>
+                    <span className="text-[var(--ws-text)]">{item.cmd}</span>
                   </div>
                   <pre
-                    className={`whitespace-pre-wrap break-words pl-3 text-[11.5px] leading-5 ${
+                    className={`whitespace-pre-wrap break-words pl-3 text-xs leading-5 ${
                       item.pending
-                        ? 'text-amber-300'
+                        ? 'text-amber-500'
                         : item.ok
-                          ? 'text-zinc-300'
-                          : 'text-rose-300'
+                          ? 'text-[var(--ws-text-secondary)]'
+                          : 'text-rose-500'
                     }`}
                   >
                     {item.output}
@@ -991,9 +1020,9 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                 setTermRunning(false);
               }
             }}
-            className="flex items-center gap-2 border-t border-white/[0.07] bg-[#080A0F] px-3.5 py-2.5"
+            className="ws-header flex items-center gap-2 border-t px-3.5 py-3"
           >
-            <span className="text-emerald-400">$</span>
+            <span className="text-emerald-500">$</span>
             <input
               disabled={!chat.folderPath || termRunning}
               value={termCmd}
@@ -1018,35 +1047,37 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                     : 'Enter shell command (e.g. git status, npm test)...'
                   : 'Link a project folder first...'
               }
-              className="flex-1 bg-transparent text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none disabled:opacity-50"
+              className="flex-1 bg-transparent text-xs text-[var(--ws-text)] placeholder:text-[var(--ws-text-muted)] focus:outline-none disabled:opacity-50"
             />
-            {termRunning && <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-400" />}
+            {termRunning && <Loader2 className="h-4 w-4 animate-spin text-[var(--ws-accent-text)]" />}
           </form>
         </div>
       )}
 
       {/* TAB 2: GIT CHANGES & ARTIFACTS */}
       {activeTab === 'changes' && (
-        <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
+        <div className="code-scroll flex-1 space-y-4 overflow-y-auto p-4 text-xs">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 font-semibold text-white">
-              <GitBranch className="h-4 w-4 text-emerald-400" />
+            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--ws-text)]">
+              <GitBranch className="h-4 w-4 text-emerald-500" />
               {gitInfo?.isGit ? `Branch: ${gitInfo.branch}` : 'Git Status'}
             </div>
             <button
               onClick={loadGit}
-              className="flex items-center gap-1 rounded-lg bg-white/[0.06] px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-white/[0.12]"
+              className="flex items-center gap-1 rounded-xl border border-[var(--ws-border-strong)] bg-[var(--ws-bg-card)] px-3 py-1.5 text-xs text-[var(--ws-text)] hover:bg-[var(--ws-bg-hover)]"
             >
-              <RefreshCw className="h-3 w-3" />
+              <RefreshCw className="h-3.5 w-3.5" />
               Refresh
             </button>
           </div>
 
           {gitInfo?.isGit ? (
             <>
-              <div className="rounded-xl border border-white/[0.06] bg-[#0D1017] p-3">
-                <div className="mb-1.5 text-[11px] font-medium text-zinc-400">Modified Files</div>
-                <pre className="font-mono text-[11px] text-zinc-200">
+              <div className="ws-card rounded-2xl border p-3.5">
+                <div className="mb-1.5 text-xs font-semibold text-[var(--ws-text-muted)]">
+                  Modified Files
+                </div>
+                <pre className="font-mono text-xs text-[var(--ws-text)]">
                   {gitInfo.status || 'Working tree clean.'}
                 </pre>
               </div>
@@ -1070,39 +1101,39 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                   value={commitMsg}
                   onChange={(e) => setCommitMsg(e.target.value)}
                   placeholder="Commit message..."
-                  className="flex-1 rounded-xl border border-white/[0.08] bg-[#050608] px-3 py-2 text-xs text-white focus:outline-none"
+                  className="ws-input flex-1 rounded-xl border px-3 py-2 text-xs focus:outline-none"
                 />
                 <button
                   type="submit"
-                  className="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-black hover:bg-emerald-400"
+                  className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-black hover:bg-emerald-400"
                 >
                   Commit &amp; Push
                 </button>
               </form>
 
               {gitActionMsg && (
-                <pre className="rounded-xl bg-[#040507] p-2.5 font-mono text-[11px] text-zinc-300 ring-1 ring-white/[0.06]">
+                <pre className="ws-card rounded-xl border p-3 font-mono text-xs text-[var(--ws-text-secondary)]">
                   {gitActionMsg}
                 </pre>
               )}
 
               {gitInfo.diff && (
-                <div className="overflow-hidden rounded-xl border border-white/[0.06] bg-[#040507]">
-                  <div className="border-b border-white/[0.06] px-3 py-1.5 text-[11px] font-medium text-zinc-400">
+                <div className="ws-card overflow-hidden rounded-2xl border">
+                  <div className="border-b border-[var(--ws-border)] px-3.5 py-2 text-xs font-semibold text-[var(--ws-text-muted)]">
                     Uncommitted Diff
                   </div>
-                  <pre className="code-scroll max-h-64 overflow-auto p-3 font-mono text-[11px] leading-5">
+                  <pre className="code-scroll max-h-64 overflow-auto p-3 font-mono text-xs leading-5">
                     {gitInfo.diff.split('\n').map((line, i) => (
                       <div
                         key={i}
                         className={
                           line.startsWith('+') && !line.startsWith('+++')
-                            ? 'bg-emerald-500/10 text-emerald-300'
+                            ? 'bg-emerald-500/15 text-emerald-500'
                             : line.startsWith('-') && !line.startsWith('---')
-                              ? 'bg-rose-500/10 text-rose-300'
+                              ? 'bg-rose-500/15 text-rose-500'
                               : line.startsWith('@@')
-                                ? 'text-violet-300'
-                                : 'text-zinc-400'
+                                ? 'text-[var(--ws-accent-text)]'
+                                : 'text-[var(--ws-text-secondary)]'
                         }
                       >
                         {line}
@@ -1113,7 +1144,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
               )}
             </>
           ) : (
-            <div className="rounded-xl bg-[#0D1017] p-3 text-zinc-500 ring-1 ring-white/[0.06]">
+            <div className="ws-card rounded-2xl border p-3.5 text-[var(--ws-text-muted)]">
               {chat.folderPath
                 ? 'Linked folder is not a git repo yet. You can still edit all files in the Code tab.'
                 : 'Link a folder in the Code tab to inspect git diffs.'}
@@ -1122,27 +1153,29 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
 
           {artifacts.length > 0 && (
             <section className="space-y-2 pt-2">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ws-text-muted)]">
                 Recent Edit Diffs &amp; Tool Logs
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 {artifacts.slice(0, 10).map((art) => (
                   <button
                     key={art.id}
                     onClick={() => setSelectedArtId(art.id)}
-                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] transition ${
+                    className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs transition ${
                       art.id === activeArt?.id
-                        ? 'bg-violet-500/20 text-white'
-                        : 'bg-[#0D1017] text-zinc-400 hover:text-zinc-200'
+                        ? 'border-[var(--ws-border-strong)] bg-[var(--ws-accent-soft)] font-semibold text-[var(--ws-text)]'
+                        : 'border-[var(--ws-border)] bg-[var(--ws-bg-card)] text-[var(--ws-text-secondary)] hover:text-[var(--ws-text)]'
                     }`}
                   >
                     <span className="truncate">{art.title}</span>
-                    <span className="ml-2 shrink-0 text-[10px] text-zinc-500">{art.createdBy}</span>
+                    <span className="ml-2 shrink-0 text-[11px] text-[var(--ws-text-muted)]">
+                      {art.createdBy}
+                    </span>
                   </button>
                 ))}
               </div>
               {activeArt && (
-                <pre className="code-scroll max-h-56 overflow-auto rounded-xl bg-[#040507] p-3 font-mono text-[11px] leading-5 text-zinc-300 ring-1 ring-white/[0.06]">
+                <pre className="code-scroll ws-card max-h-56 overflow-auto rounded-2xl border p-3 font-mono text-xs leading-5 text-[var(--ws-text)]">
                   {activeArt.content}
                 </pre>
               )}
@@ -1153,18 +1186,18 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
 
       {/* TAB 3: SECURE INVITE, VERIFIED PUBLIC TUNNEL & CHAT INFO */}
       {activeTab === 'info' && (
-        <div className="flex-1 space-y-5 overflow-y-auto p-4 text-xs">
+        <div className="code-scroll flex-1 space-y-5 overflow-y-auto p-4 text-xs">
           {/* Secure Share & Public Internet Tunnel */}
           <section className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ws-text-muted)]">
                 Invite Friends (Secure)
               </span>
               {isLeader && (
                 <button
                   onClick={onRotateInvite}
                   title="Revoke old invite tokens and generate a fresh code"
-                  className="flex items-center gap-1 text-[10.5px] text-zinc-500 hover:text-amber-300"
+                  className="flex items-center gap-1 text-[11px] text-[var(--ws-text-muted)] hover:text-amber-500"
                 >
                   <RotateCcw className="h-3 w-3" />
                   Reset Invite
@@ -1172,20 +1205,20 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
               )}
             </div>
 
-            <div className="space-y-3 rounded-xl bg-[#0D1017] p-3.5 ring-1 ring-white/[0.06]">
+            <div className="ws-card space-y-3 rounded-2xl border p-4">
               {/* Primary Secure Copy Button */}
               <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-zinc-500">
-                    <Lock className="h-3 w-3 text-emerald-400" />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ws-text-muted)]">
+                    <Lock className="h-3 w-3 text-emerald-500" />
                     Current Host ({publicUrl ? 'Public Internet' : 'Local Wi-Fi'})
                   </div>
-                  <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] text-zinc-300">
-                    <span>{revealUrl ? bestShareBase : maskUrl(bestShareBase)}</span>
+                  <div className="mt-0.5 flex items-center gap-1.5 font-mono text-xs text-[var(--ws-text)]">
+                    <span className="truncate">{revealUrl ? bestShareBase : maskUrl(bestShareBase)}</span>
                     <button
                       onClick={() => setRevealUrl((v) => !v)}
                       title={revealUrl ? 'Hide host URL' : 'Reveal host URL'}
-                      className="rounded p-0.5 text-zinc-500 hover:text-zinc-200"
+                      className="rounded p-0.5 text-[var(--ws-text-muted)] hover:text-[var(--ws-text)]"
                     >
                       {revealUrl ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                     </button>
@@ -1193,7 +1226,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                 </div>
                 <button
                   onClick={() => copyText('host', bestShareBase)}
-                  className="shrink-0 rounded-lg bg-white/[0.08] px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 hover:bg-white/[0.14]"
+                  className="shrink-0 rounded-xl border border-[var(--ws-border-strong)] bg-[var(--ws-bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--ws-text)] hover:bg-[var(--ws-bg-hover)]"
                 >
                   {copiedKey === 'host' ? 'Copied!' : 'Copy Host'}
                 </button>
@@ -1202,33 +1235,33 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 <button
                   onClick={() => copyText('secure', secureToken)}
-                  className="flex items-center justify-center gap-1.5 rounded-xl bg-violet-600 py-2 text-xs font-semibold text-white hover:bg-violet-500"
+                  className="ws-accent-btn flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold shadow-sm"
                 >
                   {copiedKey === 'secure' ? <Check className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
                   {copiedKey === 'secure' ? 'Copied Token!' : 'Copy Secure Token'}
                 </button>
                 <button
                   onClick={() => copyText('web', directWebLink)}
-                  className="flex items-center justify-center gap-1.5 rounded-xl bg-white/[0.07] py-2 text-xs font-medium text-zinc-200 hover:bg-white/[0.13]"
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--ws-border-strong)] bg-[var(--ws-bg-elevated)] py-2.5 text-xs font-semibold text-[var(--ws-text)] hover:bg-[var(--ws-bg-hover)]"
                 >
-                  {copiedKey === 'web' ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedKey === 'web' ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
                   {copiedKey === 'web' ? 'Copied Link!' : 'Copy Web Link'}
                 </button>
               </div>
 
-              <p className="text-[11px] leading-relaxed text-zinc-500">
-                <strong>Secure Token</strong> hides your raw IP/URL visually — your friend just pastes it in Workspace → <strong>Join</strong>.
+              <p className="text-[11.5px] leading-relaxed text-[var(--ws-text-muted)]">
+                <strong className="text-[var(--ws-text)]">Secure Token</strong> hides your raw IP/URL visually — your friend just pastes it in Workspace → <strong className="text-[var(--ws-text)]">Join</strong>.
               </p>
 
               {/* Public Internet Share Tunnel */}
-              <div className="space-y-2 border-t border-white/[0.06] pt-3">
+              <div className="space-y-2.5 border-t border-[var(--ws-border)] pt-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <div className="flex items-center gap-1.5 font-medium text-zinc-200">
-                      <Globe className={`h-3.5 w-3.5 ${publicUrl ? 'text-emerald-400' : 'text-zinc-500'}`} />
+                    <div className="flex items-center gap-1.5 font-semibold text-[var(--ws-text)]">
+                      <Globe className={`h-4 w-4 ${publicUrl ? 'text-emerald-500' : 'text-[var(--ws-text-muted)]'}`} />
                       Share Over Internet (Non-LAN)
                     </div>
-                    <div className="mt-0.5 text-[10.5px] text-zinc-500">
+                    <div className="mt-0.5 text-[11px] text-[var(--ws-text-muted)]">
                       {publicUrl
                         ? `Verified live via ${network?.tunnel?.provider || 'tunnel'}`
                         : 'Click Go Public so friends on any Wi-Fi can join'}
@@ -1244,7 +1277,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                           setTunnelLoading(false);
                         }
                       }}
-                      className="rounded-lg bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-medium text-rose-300 hover:bg-rose-500/25"
+                      className="rounded-xl border border-rose-500/30 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-500 hover:bg-rose-500/25"
                     >
                       Stop
                     </button>
@@ -1259,21 +1292,21 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                           setTunnelLoading(false);
                         }
                       }}
-                      className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-semibold text-black hover:bg-emerald-400 disabled:opacity-50"
+                      className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-black hover:bg-emerald-400 disabled:opacity-50"
                     >
-                      {tunnelLoading && <Loader2 className="h-3 w-3 animate-spin" />}
+                      {tunnelLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                       {tunnelLoading ? 'Verifying...' : 'Go Public'}
                     </button>
                   )}
                 </div>
 
                 {!publicUrl && (
-                  <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                  <div className="flex items-center justify-between text-xs text-[var(--ws-text-muted)]">
                     <span>Tunnel engine:</span>
                     <select
                       value={tunnelProvider}
                       onChange={(e) => setTunnelProvider(e.target.value as typeof tunnelProvider)}
-                      className="rounded-lg border border-white/[0.08] bg-[#050608] px-2 py-1 text-[11px] text-zinc-300 focus:outline-none"
+                      className="ws-input rounded-lg border px-2.5 py-1 text-xs focus:outline-none"
                     >
                       <option value="auto">Auto (Built-in Localtunnel)</option>
                       <option value="cloudflared">Cloudflare Quick Tunnel</option>
@@ -1283,7 +1316,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                 )}
 
                 {network?.tunnel?.error && (
-                  <div className="rounded-lg bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300">
+                  <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
                     {network.tunnel.error}
                   </div>
                 )}
@@ -1293,19 +1326,19 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
 
           {/* Folder & Permissions */}
           <section className="space-y-2">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ws-text-muted)]">
               Folder &amp; Edit Permissions
             </div>
-            <div className="space-y-2.5 rounded-xl bg-[#0D1017] p-3 ring-1 ring-white/[0.06]">
-              <div className="truncate font-mono text-[11px] text-emerald-300" title={chat.folderPath}>
+            <div className="ws-card space-y-2.5 rounded-2xl border p-3.5">
+              <div className="truncate font-mono text-xs text-emerald-500" title={chat.folderPath}>
                 {chat.folderPath || 'No folder linked'}
               </div>
               {isDesktop ? (
                 <button
                   onClick={() => onPickFolder()}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-white/[0.07] py-1.5 text-xs font-medium text-zinc-200 hover:bg-white/[0.12]"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--ws-border-strong)] bg-[var(--ws-bg-elevated)] py-2 text-xs font-semibold text-[var(--ws-text)] hover:bg-[var(--ws-bg-hover)]"
                 >
-                  <FolderOpen className="h-3.5 w-3.5 text-emerald-400" />
+                  <FolderOpen className="h-4 w-4 text-emerald-500" />
                   {chat.folderPath ? 'Change Folder...' : 'Choose Folder...'}
                 </button>
               ) : (
@@ -1314,11 +1347,11 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                     value={manualFolder}
                     onChange={(e) => setManualFolder(e.target.value)}
                     placeholder="/path/to/project"
-                    className="min-w-0 flex-1 rounded-lg border border-white/[0.08] bg-[#050608] px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 focus:outline-none"
+                    className="ws-input min-w-0 flex-1 rounded-xl border px-3 py-2 font-mono text-xs focus:outline-none"
                   />
                   <button
                     onClick={() => onPickFolder(manualFolder)}
-                    className="rounded-lg bg-emerald-500 px-2.5 py-1.5 text-[11px] font-semibold text-black"
+                    className="rounded-xl bg-emerald-500 px-3 py-2 text-xs font-semibold text-black"
                   >
                     Link
                   </button>
@@ -1326,7 +1359,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
               )}
 
               {isLeader && (
-                <label className="flex cursor-pointer items-center justify-between border-t border-white/[0.06] pt-2.5 text-[11px] text-zinc-300">
+                <label className="flex cursor-pointer items-center justify-between border-t border-[var(--ws-border)] pt-2.5 text-xs text-[var(--ws-text-secondary)]">
                   <span>Allow teammates to save code edits directly</span>
                   <input
                     type="checkbox"
@@ -1342,36 +1375,39 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
           {/* AI Models in Chat */}
           <section className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ws-text-muted)]">
                 AI in This Chat
               </span>
-              <button onClick={onOpenAddAi} className="text-[11px] font-medium text-violet-400 hover:text-violet-300">
+              <button
+                onClick={onOpenAddAi}
+                className="text-xs font-semibold text-[var(--ws-accent-text)] hover:underline"
+              >
                 + Add AI
               </button>
             </div>
             {chat.aiModels.length === 0 ? (
-              <div className="rounded-xl bg-[#0D1017] p-3 text-[11px] text-zinc-500 ring-1 ring-white/[0.06]">
-                Human-only chat. Add Gemini, ChatGPT, Claude, or Ollama anytime.
+              <div className="ws-card rounded-2xl border p-3.5 text-xs text-[var(--ws-text-muted)]">
+                Human-only chat. Add Gemini, ChatGPT, Claude, DeepSeek, or Ollama anytime.
               </div>
             ) : (
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {chat.aiModels.map((m) => (
                   <div
                     key={m.id}
-                    className="flex items-center justify-between rounded-xl bg-[#0D1017] px-3 py-2 ring-1 ring-white/[0.06]"
+                    className="ws-card flex items-center justify-between rounded-2xl border px-3.5 py-2.5"
                   >
-                    <div className="flex items-center gap-2">
-                      <Sparkles className="h-3.5 w-3.5 text-violet-400" />
+                    <div className="flex items-center gap-2.5">
+                      <Sparkles className="h-4 w-4 text-[var(--ws-accent-text)]" />
                       <div>
-                        <div className="font-medium text-zinc-200">{m.label}</div>
-                        <div className="font-mono text-[10px] text-zinc-500">{m.mention}</div>
+                        <div className="font-semibold text-[var(--ws-text)]">{m.label}</div>
+                        <div className="font-mono text-[11px] text-[var(--ws-text-muted)]">{m.mention}</div>
                       </div>
                     </div>
                     <button
                       onClick={() => onRemoveAi(m.id)}
-                      className="rounded p-1 text-zinc-600 hover:bg-white/[0.06] hover:text-rose-400"
+                      className="rounded-lg p-1.5 text-[var(--ws-text-muted)] hover:bg-[var(--ws-bg-hover)] hover:text-rose-500"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
                 ))}
@@ -1380,9 +1416,9 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
           </section>
 
           {/* Shared Notes */}
-          <section className="space-y-1.5">
+          <section className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ws-text-muted)]">
                 Shared Notes
               </span>
               <button
@@ -1391,9 +1427,9 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                   setSavedNotes(true);
                   setTimeout(() => setSavedNotes(false), 1600);
                 }}
-                className="flex items-center gap-1 text-[11px] font-medium text-violet-400 hover:text-violet-300"
+                className="flex items-center gap-1 text-xs font-semibold text-[var(--ws-accent-text)] hover:underline"
               >
-                <Save className="h-3 w-3" />
+                <Save className="h-3.5 w-3.5" />
                 {savedNotes ? 'Saved' : 'Save'}
               </button>
             </div>
@@ -1402,7 +1438,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Pin decisions so teammates & AI stay aligned..."
-              className="w-full rounded-xl border border-white/[0.07] bg-[#0D1017] p-2.5 text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-violet-500/40 focus:outline-none"
+              className="ws-input w-full rounded-2xl border p-3 text-xs placeholder:text-[var(--ws-text-muted)] focus:border-[var(--ws-accent-hover)] focus:outline-none"
             />
           </section>
         </div>

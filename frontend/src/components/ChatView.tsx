@@ -52,7 +52,7 @@ function formatTime(iso: string): string {
 const RichText: React.FC<{ text: string }> = ({ text }) => {
   const parts = text.split(/(```[\s\S]*?```)/g);
   return (
-    <div className="space-y-2 text-[13.5px] leading-relaxed break-words text-zinc-200">
+    <div className="space-y-2 text-[14px] leading-relaxed break-words text-[var(--ws-text)]">
       {parts.map((part, i) => {
         if (part.startsWith('```') && part.endsWith('```')) {
           const inner = part.slice(3, -3);
@@ -60,13 +60,16 @@ const RichText: React.FC<{ text: string }> = ({ text }) => {
           const lang = nl >= 0 ? inner.slice(0, nl).trim() : '';
           const code = nl >= 0 ? inner.slice(nl + 1) : inner;
           return (
-            <div key={i} className="overflow-hidden rounded-xl border border-white/[0.06] bg-[#030406]">
+            <div
+              key={i}
+              className="overflow-hidden rounded-xl border border-[var(--ws-border-strong)] bg-[var(--ws-bg-sidebar)]"
+            >
               {lang && (
-                <div className="border-b border-white/[0.05] px-3 py-1 font-mono text-[10px] uppercase text-zinc-500">
+                <div className="border-b border-[var(--ws-border)] px-3 py-1 font-mono text-[10.5px] uppercase text-[var(--ws-text-muted)]">
                   {lang}
                 </div>
               )}
-              <pre className="code-scroll max-h-80 overflow-auto p-3 font-mono text-xs leading-5 text-zinc-200">
+              <pre className="code-scroll max-h-80 overflow-auto p-3 font-mono text-xs leading-5 text-[var(--ws-text)]">
                 <code>{code}</code>
               </pre>
             </div>
@@ -82,7 +85,7 @@ const RichText: React.FC<{ text: string }> = ({ text }) => {
                   {tokens.map((tok, tIdx) => {
                     if (tok.startsWith('**') && tok.endsWith('**')) {
                       return (
-                        <strong key={tIdx} className="font-semibold text-white">
+                        <strong key={tIdx} className="font-semibold text-[var(--ws-text)]">
                           {tok.slice(2, -2)}
                         </strong>
                       );
@@ -91,7 +94,7 @@ const RichText: React.FC<{ text: string }> = ({ text }) => {
                       return (
                         <code
                           key={tIdx}
-                          className="rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[12px] text-violet-200"
+                          className="rounded-md bg-[var(--ws-accent-soft)] px-1.5 py-0.5 font-mono text-[12.5px] text-[var(--ws-accent-text)]"
                         >
                           {tok.slice(1, -1)}
                         </code>
@@ -202,25 +205,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
   };
 
   return (
-    <main className="flex h-full min-w-0 flex-1 flex-col bg-[#050608]">
-      {/* Simple, Calm Header */}
-      <header className="flex items-center justify-between gap-3 border-b border-white/[0.06] bg-[#07080B] px-5 py-3.5">
+    <main className="ws-canvas flex h-full min-w-0 flex-1 flex-col">
+      {/* Calm Workbench Header — preserving the exact swift Chat <-> Code toggle */}
+      <header className="ws-header flex items-center justify-between gap-3 border-b px-5 py-3.5">
         <div className="min-w-0">
           <div className="flex items-center gap-2.5">
-            <h2 className="truncate text-[15px] font-semibold text-white">{chat.name}</h2>
+            <h2 className="truncate text-[16px] font-semibold text-[var(--ws-text)]">{chat.name}</h2>
             <button
               onClick={copyCode}
               title="Copy Invite Code to share with friends"
-              className="flex shrink-0 items-center gap-1 rounded-md bg-white/[0.05] px-2 py-0.5 font-mono text-[11px] text-zinc-400 transition hover:bg-white/[0.1] hover:text-zinc-200"
+              className="flex shrink-0 items-center gap-1 rounded-lg border border-[var(--ws-border)] bg-[var(--ws-bg-card)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--ws-text-muted)] transition hover:border-[var(--ws-border-strong)] hover:text-[var(--ws-text)]"
             >
-              {copiedCode ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+              {copiedCode ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
               {chat.inviteCode}
             </button>
           </div>
-          <p className="mt-0.5 truncate text-[11.5px] text-zinc-500">
+          <p className="mt-0.5 truncate text-xs text-[var(--ws-text-muted)]">
             {memberNames}
             {chat.aiModels.length > 0 && (
-              <span className="text-violet-400">
+              <span className="font-medium text-[var(--ws-accent-text)]">
                 {' '}
                 · {chat.aiModels.map((m) => m.label).join(', ')}
               </span>
@@ -228,51 +231,60 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-2">
           <button
             onClick={onOpenAddAi}
-            className="flex items-center gap-1.5 rounded-xl bg-violet-600/20 px-3 py-1.5 text-xs font-medium text-violet-200 ring-1 ring-violet-500/35 transition hover:bg-violet-600/30"
+            className="ws-accent-soft flex items-center gap-1.5 rounded-xl border border-[var(--ws-border-strong)] px-3.5 py-2 text-xs font-semibold transition hover:brightness-110"
           >
-            <Sparkles className="h-3.5 w-3.5" />
+            <Sparkles className="h-4 w-4" />
             {chat.aiModels.length > 0 ? 'AI' : 'Add AI'}
           </button>
 
           <button
             onClick={() => onOpenPanelTab('code')}
-            title="Open Live Code Explorer & Editor"
-            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium ring-1 transition ${
+            title="Switch between Chat & Live Code Editor (Ctrl+E)"
+            className={`flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
               panelOpen && activePanelTab === 'code'
-                ? 'bg-emerald-500/20 text-emerald-200 ring-emerald-500/40'
-                : 'bg-white/[0.04] text-zinc-300 ring-white/[0.07] hover:bg-white/[0.09] hover:text-white'
+                ? 'border-emerald-500/45 bg-emerald-500/20 text-emerald-400'
+                : 'border-[var(--ws-border-strong)] bg-[var(--ws-bg-card)] text-[var(--ws-text)] hover:bg-[var(--ws-bg-hover)]'
             }`}
           >
-            <Code2 className={`h-3.5 w-3.5 ${chat.folderPath ? 'text-emerald-400' : 'text-zinc-400'}`} />
+            <Code2
+              className={`h-4 w-4 ${chat.folderPath ? 'text-emerald-500' : 'text-[var(--ws-text-muted)]'}`}
+            />
             Code
           </button>
 
           <button
             onClick={() => onOpenPanelTab('info')}
             title="Invite Friends, Changes & Chat Details"
-            className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium ring-1 transition ${
+            className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
               panelOpen && activePanelTab !== 'code'
-                ? 'bg-white/[0.12] text-white ring-white/[0.18]'
-                : 'bg-white/[0.04] text-zinc-400 ring-white/[0.07] hover:text-zinc-100'
+                ? 'border-[var(--ws-border-strong)] bg-[var(--ws-bg-elevated)] text-[var(--ws-text)]'
+                : 'border-[var(--ws-border)] bg-[var(--ws-bg-card)] text-[var(--ws-text-muted)] hover:text-[var(--ws-text)]'
             }`}
           >
-            <PanelRight className="h-3.5 w-3.5" />
+            <PanelRight className="h-4 w-4" />
           </button>
         </div>
       </header>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-5 py-5">
-        <div className="mx-auto max-w-3xl space-y-3.5">
+      <div className="code-scroll flex-1 overflow-y-auto px-5 py-5">
+        <div className="mx-auto max-w-3xl space-y-4">
           {messages.length === 0 && (
             <div className="py-16 text-center">
-              <p className="text-sm font-medium text-zinc-300">Start chatting in {chat.name}</p>
-              <p className="mt-1.5 text-xs text-zinc-500">
-                Share code <code className="rounded bg-white/[0.07] px-1.5 py-0.5 text-zinc-300">{chat.inviteCode}</code> with teammates to talk together.
-                Whenever you&apos;re ready, click <strong className="text-violet-300">Add AI</strong> and it will read the entire conversation and build what you discussed.
+              <p className="text-base font-semibold text-[var(--ws-text)]">
+                Start chatting in {chat.name}
+              </p>
+              <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-[var(--ws-text-muted)]">
+                Share code{' '}
+                <code className="rounded-md bg-[var(--ws-accent-soft)] px-1.5 py-0.5 font-mono text-[var(--ws-accent-text)]">
+                  {chat.inviteCode}
+                </code>{' '}
+                with teammates to talk together. Whenever you&apos;re ready, click{' '}
+                <strong className="text-[var(--ws-accent-text)]">Add AI</strong> and it will read
+                the entire conversation and build what you discussed.
               </p>
             </div>
           )}
@@ -287,7 +299,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             if (isSys) {
               return (
                 <div key={msg.id} className="flex justify-center py-1">
-                  <div className="rounded-full bg-white/[0.04] px-3.5 py-1 text-[11.5px] text-zinc-400">
+                  <div className="rounded-full border border-[var(--ws-border)] bg-[var(--ws-bg-card)] px-4 py-1 text-xs text-[var(--ws-text-muted)]">
                     <RichText text={msg.content} />
                   </div>
                 </div>
@@ -297,17 +309,21 @@ export const ChatView: React.FC<ChatViewProps> = ({
             if (isAi) {
               return (
                 <div key={msg.id} className="flex items-start gap-3">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-violet-600/20 ring-1 ring-violet-500/35">
-                    <Bot className="h-4 w-4 text-violet-300" />
+                  <div className="ws-accent-soft flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-[var(--ws-border-strong)]">
+                    <Bot className="h-4 w-4" />
                   </div>
-                  <div className="min-w-0 flex-1 rounded-2xl rounded-tl-sm border border-white/[0.07] bg-[#0C0E14] px-4 py-3">
+                  <div className="ws-card min-w-0 flex-1 rounded-2xl rounded-tl-sm border px-4 py-3.5 shadow-sm">
                     <div className="mb-1.5 flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-violet-300">{msg.senderName}</span>
+                      <span className="text-xs font-semibold text-[var(--ws-accent-text)]">
+                        {msg.senderName}
+                      </span>
                       <div className="flex items-center gap-2">
-                        <span className="text-[10px] text-zinc-600">{formatTime(msg.createdAt)}</span>
+                        <span className="text-[11px] text-[var(--ws-text-muted)]">
+                          {formatTime(msg.createdAt)}
+                        </span>
                         <button
                           onClick={() => setReplyTo(msg)}
-                          className="text-zinc-600 transition hover:text-zinc-300"
+                          className="text-[var(--ws-text-muted)] transition hover:text-[var(--ws-text)]"
                         >
                           <Reply className="h-3.5 w-3.5" />
                         </button>
@@ -315,33 +331,39 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     </div>
 
                     {msg.toolEvents && msg.toolEvents.length > 0 && (
-                      <div className="mb-2.5 rounded-xl border border-white/[0.06] bg-[#06070A]">
+                      <div className="mb-2.5 rounded-xl border border-[var(--ws-border)] bg-[var(--ws-bg-sidebar)]">
                         <button
                           onClick={() =>
                             setExpandedSteps((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))
                           }
-                          className="flex w-full items-center justify-between px-3 py-1.5 text-[11px] text-zinc-400 hover:text-zinc-200"
+                          className="flex w-full items-center justify-between px-3 py-2 text-xs text-[var(--ws-text-muted)] hover:text-[var(--ws-text)]"
                         >
                           <span className="flex items-center gap-1.5">
-                            <Wrench className="h-3 w-3 text-violet-400" />
+                            <Wrench className="h-3.5 w-3.5 text-[var(--ws-accent-text)]" />
                             Used {msg.toolEvents.length} tool{msg.toolEvents.length > 1 ? 's' : ''}
                           </span>
-                          {stepsOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                          {stepsOpen ? (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          ) : (
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          )}
                         </button>
                         {stepsOpen && (
-                          <div className="space-y-1.5 border-t border-white/[0.06] p-2.5 text-[11px]">
+                          <div className="space-y-1.5 border-t border-[var(--ws-border)] p-2.5 text-xs">
                             {msg.toolEvents.map((ev, idx) => (
                               <div
                                 key={idx}
-                                className="flex items-center justify-between rounded-lg bg-white/[0.03] px-2.5 py-1.5"
+                                className="flex items-center justify-between rounded-lg bg-[var(--ws-bg-hover)] px-2.5 py-1.5"
                               >
-                                <span className={`font-mono ${ev.ok ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                <span
+                                  className={`font-mono ${ev.ok ? 'text-emerald-500' : 'text-rose-500'}`}
+                                >
                                   {ev.tool}
                                 </span>
                                 {ev.artifactId && (
                                   <button
                                     onClick={() => onOpenArtifact(ev.artifactId!)}
-                                    className="rounded bg-violet-500/20 px-2 py-0.5 text-[10px] text-violet-200 hover:bg-violet-500/30"
+                                    className="ws-accent-soft rounded-md px-2 py-0.5 text-[11px] font-medium hover:brightness-110"
                                   >
                                     View Output
                                   </button>
@@ -359,33 +381,45 @@ export const ChatView: React.FC<ChatViewProps> = ({
               );
             }
 
-            // Human Bubble (WhatsApp-style)
+            // Human Bubble (WhatsApp-style, themed cleanly for dark & light)
             return (
-              <div key={msg.id} className={`flex items-end gap-2 ${isMe ? 'flex-row-reverse' : ''}`}>
+              <div
+                key={msg.id}
+                className={`flex items-end gap-2 ${isMe ? 'flex-row-reverse' : ''}`}
+              >
                 <div
-                  className={`group max-w-[78%] rounded-2xl px-3.5 py-2.5 ${
-                    isMe
-                      ? 'rounded-br-sm bg-[#0F221C] ring-1 ring-emerald-500/20'
-                      : 'rounded-bl-sm bg-[#11131A] ring-1 ring-white/[0.06]'
+                  style={{
+                    backgroundColor: isMe ? 'var(--ws-bubble-me)' : 'var(--ws-bubble-peer)',
+                    borderColor: isMe ? 'var(--ws-bubble-me-border)' : 'var(--ws-border)',
+                  }}
+                  className={`group max-w-[80%] rounded-2xl border px-4 py-3 shadow-sm ${
+                    isMe ? 'rounded-br-sm' : 'rounded-bl-sm'
                   }`}
                 >
-                  <div className="mb-0.5 flex items-center justify-between gap-4">
-                    <span className={`text-[11px] font-semibold ${isMe ? 'text-emerald-300' : 'text-zinc-300'}`}>
+                  <div className="mb-1 flex items-center justify-between gap-4">
+                    <span
+                      className={`text-xs font-semibold ${
+                        isMe ? 'text-emerald-500' : 'text-[var(--ws-text-secondary)]'
+                      }`}
+                    >
                       {msg.senderName}
                     </span>
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] text-zinc-500">{formatTime(msg.createdAt)}</span>
+                      <span className="text-[10.5px] text-[var(--ws-text-muted)]">
+                        {formatTime(msg.createdAt)}
+                      </span>
                       <button
                         onClick={() => setReplyTo(msg)}
-                        className="opacity-0 transition group-hover:opacity-100 text-zinc-500 hover:text-zinc-200"
+                        className="text-[var(--ws-text-muted)] opacity-0 transition hover:text-[var(--ws-text)] group-hover:opacity-100"
                       >
-                        <Reply className="h-3 w-3" />
+                        <Reply className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
                   {replied && (
-                    <div className="mb-1.5 rounded border-l-2 border-emerald-400/50 bg-black/30 px-2 py-1 text-[11px] text-zinc-400">
-                      <strong>{replied.senderName}</strong>: {replied.content.slice(0, 75)}
+                    <div className="mb-1.5 rounded-lg border-l-2 border-emerald-500/60 bg-[var(--ws-bg-hover)] px-2.5 py-1 text-xs text-[var(--ws-text-muted)]">
+                      <strong className="text-[var(--ws-text)]">{replied.senderName}</strong>:{' '}
+                      {replied.content.slice(0, 75)}
                     </div>
                   )}
                   <RichText text={msg.content} />
@@ -400,21 +434,26 @@ export const ChatView: React.FC<ChatViewProps> = ({
             return (
               <div
                 key={appr.id}
-                className="rounded-2xl border border-amber-500/30 bg-[#141008] p-4"
+                className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 shadow-sm"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
-                    <div className="text-xs text-zinc-200">
-                      <strong className="text-amber-200">{appr.modelLabel}</strong> wants to run{' '}
-                      <code className="rounded bg-black/40 px-1.5 py-0.5 text-amber-200">{appr.toolName}</code>
-                      <span className="text-zinc-400"> (requested by {appr.triggeredByName})</span>
+                    <ShieldAlert className="h-4 w-4 shrink-0 text-amber-500" />
+                    <div className="text-xs text-[var(--ws-text)]">
+                      <strong className="text-amber-500">{appr.modelLabel}</strong> wants to run{' '}
+                      <code className="rounded bg-[var(--ws-bg-card)] px-1.5 py-0.5 font-mono text-amber-500">
+                        {appr.toolName}
+                      </code>
+                      <span className="text-[var(--ws-text-muted)]">
+                        {' '}
+                        (requested by {appr.triggeredByName})
+                      </span>
                     </div>
                   </div>
                 </div>
 
                 {appr.previewDiff && (
-                  <pre className="code-scroll mt-3 max-h-56 overflow-auto rounded-xl bg-[#040507] p-3 font-mono text-xs text-zinc-300">
+                  <pre className="code-scroll mt-3 max-h-56 overflow-auto rounded-xl border border-[var(--ws-border)] bg-[var(--ws-bg-sidebar)] p-3 font-mono text-xs text-[var(--ws-text)]">
                     {appr.previewDiff}
                   </pre>
                 )}
@@ -432,7 +471,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             setDecidingId(null);
                           }
                         }}
-                        className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-black hover:bg-emerald-400 disabled:opacity-50"
+                        className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-black hover:bg-emerald-400 disabled:opacity-50"
                       >
                         <Check className="h-3.5 w-3.5" />
                         Approve
@@ -447,14 +486,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             setDecidingId(null);
                           }
                         }}
-                        className="flex items-center gap-1.5 rounded-lg bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/15 disabled:opacity-50"
+                        className="flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-500 hover:bg-rose-500/20 disabled:opacity-50"
                       >
                         <X className="h-3.5 w-3.5" />
                         Deny
                       </button>
                     </>
                   ) : (
-                    <span className="text-[11px] text-amber-200/80">
+                    <span className="text-xs text-amber-500">
                       Waiting for <strong>{appr.targetName}</strong> to approve...
                     </span>
                   )}
@@ -469,10 +508,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
       {/* Subtle Live Status */}
       {(status.state !== 'idle' || typingNames.length > 0) && (
-        <div className="px-5 py-1 text-xs">
+        <div className="px-5 py-1.5 text-xs">
           <div className="mx-auto flex max-w-3xl items-center justify-between">
             {status.state !== 'idle' ? (
-              <span className="flex items-center gap-2 text-violet-300">
+              <span className="flex items-center gap-2 font-medium text-[var(--ws-accent-text)]">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 {status.detail || 'AI is working...'}
               </span>
@@ -480,19 +519,21 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <span />
             )}
             {typingNames.length > 0 && (
-              <span className="text-[11px] text-zinc-500">{typingNames.join(', ')} typing...</span>
+              <span className="text-xs text-[var(--ws-text-muted)]">
+                {typingNames.join(', ')} typing...
+              </span>
             )}
           </div>
         </div>
       )}
 
-      {/* Ultra-Simple Input Bar with Interactive @mention Autocomplete */}
-      <form onSubmit={handleSubmit} className="px-4 pb-4 pt-2">
-        <div className="relative mx-auto max-w-3xl rounded-2xl border border-white/[0.08] bg-[#0B0D12] px-3 py-2 focus-within:border-white/[0.18]">
+      {/* Composer with Interactive @mention Autocomplete */}
+      <form onSubmit={handleSubmit} className="px-5 pb-4 pt-2">
+        <div className="ws-input relative mx-auto max-w-3xl rounded-2xl border px-3.5 py-2.5 shadow-sm focus-within:border-[var(--ws-accent-hover)]">
           {/* @mention Autocomplete Popup */}
           {mentionSuggestions.length > 0 && (
-            <div className="absolute bottom-full left-2 mb-2 w-72 overflow-hidden rounded-xl border border-white/[0.1] bg-[#0E1119] p-1 shadow-2xl">
-              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+            <div className="ws-elevated absolute bottom-full left-2 mb-2 w-72 overflow-hidden rounded-2xl border p-1.5 shadow-2xl">
+              <div className="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ws-text-muted)]">
                 Mention AI Model
               </div>
               {mentionSuggestions.map((m, idx) => (
@@ -503,24 +544,32 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     e.preventDefault();
                     insertMention(m.mention);
                   }}
-                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
-                    idx === mentionIdx ? 'bg-violet-600/25 text-white' : 'text-zinc-300 hover:bg-white/[0.05]'
+                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition ${
+                    idx === mentionIdx
+                      ? 'bg-[var(--ws-accent-soft)] text-[var(--ws-text)]'
+                      : 'text-[var(--ws-text-secondary)] hover:bg-[var(--ws-bg-hover)]'
                   }`}
                 >
                   <span className="font-medium">{m.label}</span>
-                  <span className="font-mono text-[11px] text-violet-300">{m.mention}</span>
+                  <span className="font-mono text-[11px] text-[var(--ws-accent-text)]">
+                    {m.mention}
+                  </span>
                 </button>
               ))}
             </div>
           )}
 
           {replyTo && (
-            <div className="mb-2 flex items-center justify-between rounded-lg bg-white/[0.04] px-2.5 py-1 text-xs text-zinc-400">
+            <div className="mb-2 flex items-center justify-between rounded-xl bg-[var(--ws-bg-hover)] px-3 py-1.5 text-xs text-[var(--ws-text-muted)]">
               <span className="truncate">
-                Replying to <strong className="text-zinc-200">{replyTo.senderName}</strong>:{' '}
+                Replying to <strong className="text-[var(--ws-text)]">{replyTo.senderName}</strong>:{' '}
                 {replyTo.content.slice(0, 80)}
               </span>
-              <button type="button" onClick={() => setReplyTo(null)} className="text-zinc-500 hover:text-white">
+              <button
+                type="button"
+                onClick={() => setReplyTo(null)}
+                className="text-[var(--ws-text-muted)] hover:text-[var(--ws-text)]"
+              >
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -528,14 +577,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
           {/* Subtle quick @mention pills only when AI models are in this chat */}
           {chat.aiModels.length > 0 && (
-            <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] text-zinc-600">Call AI:</span>
+            <div className="mb-2 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-[var(--ws-text-muted)]">Call AI:</span>
               {chat.aiModels.map((m) => (
                 <button
                   key={m.id}
                   type="button"
                   onClick={() => insertMention(m.mention)}
-                  className="rounded-md bg-white/[0.04] px-2 py-0.5 font-mono text-[10.5px] text-violet-300 ring-1 ring-white/[0.06] transition hover:bg-violet-600/20 hover:text-white"
+                  className="ws-accent-soft rounded-full border border-[var(--ws-border)] px-2.5 py-0.5 font-mono text-[11px] font-medium transition hover:brightness-110"
                 >
                   {m.mention}
                 </button>
@@ -543,7 +592,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </div>
           )}
 
-          <div className="flex items-end gap-2">
+          <div className="flex items-end gap-2.5">
             <textarea
               ref={textareaRef}
               rows={1}
@@ -562,7 +611,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   }
                   if (e.key === 'ArrowUp') {
                     e.preventDefault();
-                    setMentionIdx((i) => (i - 1 + mentionSuggestions.length) % mentionSuggestions.length);
+                    setMentionIdx(
+                      (i) => (i - 1 + mentionSuggestions.length) % mentionSuggestions.length,
+                    );
                     return;
                   }
                   if (e.key === 'Tab' || e.key === 'Enter') {
@@ -578,16 +629,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
               }}
               placeholder={
                 chat.aiModels.length > 0
-                  ? `Message ${chat.name} (mention ${chat.aiModels.map((m) => m.mention).slice(0, 3).join(', ')} to ask AI)...`
+                  ? `Message ${chat.name} (mention ${chat.aiModels
+                      .map((m) => m.mention)
+                      .slice(0, 3)
+                      .join(', ')} to ask AI)...`
                   : `Message ${chat.name}...`
               }
-              className="max-h-32 min-h-[36px] flex-1 resize-none bg-transparent py-1.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+              className="max-h-36 min-h-[38px] flex-1 resize-none bg-transparent py-1.5 text-sm text-[var(--ws-text)] placeholder:text-[var(--ws-text-muted)] focus:outline-none"
             />
 
             <button
               type="submit"
               disabled={!draft.trim() || sending}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-600 text-white transition hover:bg-violet-500 disabled:opacity-30"
+              className="ws-accent-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-xl shadow-sm transition disabled:opacity-30"
             >
               <Send className="h-4 w-4" />
             </button>
