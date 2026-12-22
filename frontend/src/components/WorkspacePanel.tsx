@@ -474,79 +474,57 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
           : 'ws-panel flex h-full min-w-[380px] shrink-0 flex-col overflow-hidden border-l'
       }
     >
-      {/* Top Bar */}
-      <div className="ws-header flex items-center justify-between gap-2 border-b px-3.5 py-2.5">
-        <div className="ws-card flex items-center gap-1 rounded-xl border p-1">
-          <button
-            onClick={() => onChangeTab('code')}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              activeTab === 'code'
-                ? 'ws-accent-soft text-[var(--ws-text)]'
-                : 'text-[var(--ws-text-muted)] hover:text-[var(--ws-text)]'
-            }`}
-          >
-            <Code2 className="h-3.5 w-3.5" />
-            Code
-          </button>
-          <button
-            onClick={() => onChangeTab('terminal')}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              activeTab === 'terminal'
-                ? 'ws-accent-soft text-[var(--ws-text)]'
-                : 'text-[var(--ws-text-muted)] hover:text-[var(--ws-text)]'
-            }`}
-          >
-            <Terminal className="h-3.5 w-3.5" />
-            Terminal
-          </button>
-          <button
-            onClick={() => onChangeTab('changes')}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              activeTab === 'changes'
-                ? 'ws-accent-soft text-[var(--ws-text)]'
-                : 'text-[var(--ws-text-muted)] hover:text-[var(--ws-text)]'
-            }`}
-          >
-            <FileDiff className="h-3.5 w-3.5" />
-            Changes{artifacts.length > 0 ? ` (${artifacts.length})` : ''}
-          </button>
-          <button
-            onClick={() => onChangeTab('info')}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              activeTab === 'info'
-                ? 'ws-accent-soft text-[var(--ws-text)]'
-                : 'text-[var(--ws-text-muted)] hover:text-[var(--ws-text)]'
-            }`}
-          >
-            <Users className="h-3.5 w-3.5" />
-            Invite &amp; Info
-          </button>
+      {/* Flat VS Code Tab Bar (35px) */}
+      <div className="ws-header flex h-[35px] shrink-0 items-center justify-between gap-2 border-b px-2 select-none">
+        <div className="flex h-full items-center gap-0.5">
+          {[
+            { id: 'code' as const, label: 'Code', icon: <Code2 className="h-3.5 w-3.5" /> },
+            { id: 'terminal' as const, label: 'Terminal', icon: <Terminal className="h-3.5 w-3.5" /> },
+            { id: 'changes' as const, label: `Changes${artifacts.length > 0 ? ` (${artifacts.length})` : ''}`, icon: <FileDiff className="h-3.5 w-3.5" /> },
+            { id: 'info' as const, label: 'Invite & Info', icon: <Users className="h-3.5 w-3.5" /> },
+          ].map((t) => {
+            const active = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                onClick={() => onChangeTab(t.id)}
+                className={`flex h-full items-center gap-1.5 border-b-2 px-2.5 text-[12px] font-medium transition-colors ${
+                  active
+                    ? 'border-[var(--ws-accent)] text-[var(--ws-text)]'
+                    : 'border-transparent text-[var(--ws-text-muted)] hover:text-[var(--ws-text-secondary)]'
+                }`}
+              >
+                {t.icon}
+                <span>{t.label}</span>
+              </button>
+            );
+          })}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
           {fullScreen && (
             <button
               onClick={onToggleFullScreen}
-              className="ws-accent-soft flex items-center gap-1.5 rounded-xl border border-[var(--ws-border-strong)] px-3 py-1.5 text-xs font-semibold hover:brightness-110"
+              className="flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-medium text-[var(--ws-accent-text)] hover:bg-[var(--ws-bg-hover)]"
             >
               <MessageSquare className="h-3.5 w-3.5" />
-              Back to Chat
+              Chat
             </button>
           )}
           <button
             onClick={onToggleFullScreen}
-            title={fullScreen ? 'Exit full screen (Esc)' : 'Full screen editor'}
-            className="flex items-center gap-1 rounded-lg p-1.5 text-[var(--ws-text-muted)] transition hover:bg-[var(--ws-bg-hover)] hover:text-[var(--ws-text)]"
+            title={fullScreen ? 'Exit full screen (Esc)' : 'Maximize panel'}
+            className="rounded p-1 text-[var(--ws-text-muted)] transition hover:bg-[var(--ws-bg-hover)] hover:text-[var(--ws-text)]"
           >
-            {fullScreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            {fullScreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
           </button>
           {!fullScreen && (
             <button
               onClick={onClose}
               title="Close panel"
-              className="rounded-lg p-1.5 text-[var(--ws-text-muted)] transition hover:bg-[var(--ws-bg-hover)] hover:text-[var(--ws-text)]"
+              className="rounded p-1 text-[var(--ws-text-muted)] transition hover:bg-[var(--ws-bg-hover)] hover:text-[var(--ws-text)]"
             >
-              <X className="h-4 w-4" />
+              <X className="h-3.5 w-3.5" />
             </button>
           )}
         </div>

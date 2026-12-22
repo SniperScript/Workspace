@@ -5,7 +5,7 @@ import { DashboardView } from './components/DashboardView';
 import { AddAiModal, JoinChatModal, NewChatModal } from './components/Modals';
 import { SettingsWorkbench, type SettingsTabId } from './components/SettingsWorkbench';
 import { Sidebar } from './components/Sidebar';
-import { ActivityBar, CommandPalette, StatusBar } from './components/Workbench';
+import { ActivityBar, CommandPalette, StatusBar, TitleCommandBar } from './components/Workbench';
 import { WorkspacePanel, type PanelTab } from './components/WorkspacePanel';
 import {
   DEFAULT_KEYBINDS,
@@ -130,6 +130,7 @@ export const App: React.FC = () => {
     return saved >= 30 && saved <= 80 ? saved : 52;
   });
   const [isDraggingResize, setIsDraggingResize] = useState(false);
+  const resizeRafRef = useRef<number | null>(null);
 
   const [highlightedArtifactId, setHighlightedArtifactId] = useState<string | null>(null);
   const [draftAppend, setDraftAppend] = useState('');
@@ -176,21 +177,37 @@ export const App: React.FC = () => {
     [panelOpen, activePanelTab],
   );
 
-  // Drag-to-resize mouse listeners
+  // Smooth 60fps requestAnimationFrame drag-to-resize
   useEffect(() => {
     if (!isDraggingResize) return;
+    let latestX = 0;
     const onMove = (e: MouseEvent) => {
-      const pct = ((window.innerWidth - e.clientX) / window.innerWidth) * 100;
-      const clamped = Math.min(82, Math.max(30, pct));
-      setPanelWidthPct(clamped);
-      localStorage.setItem('workspace_panel_width', String(Math.round(clamped)));
+      latestX = e.clientX;
+      if (resizeRafRef.current !== null) return;
+      resizeRafRef.current = window.requestAnimationFrame(() => {
+        resizeRafRef.current = null;
+        const pct = ((window.innerWidth - latestX) / window.innerWidth) * 100;
+        const clamped = Math.min(82, Math.max(30, pct));
+        setPanelWidthPct(clamped);
+        localStorage.setItem('workspace_panel_width', String(Math.round(clamped)));
+      });
     };
-    const onUp = () => setIsDraggingResize(false);
+    const onUp = () => {
+      if (resizeRafRef.current !== null) {
+        window.cancelAnimationFrame(resizeRafRef.current);
+        resizeRafRef.current = null;
+      }
+      setIsDraggingResize(false);
+    };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
     return () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
+      if (resizeRafRef.current !== null) {
+        window.cancelAnimationFrame(resizeRafRef.current);
+        resizeRafRef.current = null;
+      }
     };
   }, [isDraggingResize]);
 
@@ -205,7 +222,6 @@ export const App: React.FC = () => {
         return;
       }
 
-      // If recording a keybind inside SettingsWorkbench, capture phase handles it
       if (matchesKeybind(e, keybinds.commandPalette)) {
         e.preventDefault();
         setPaletteOpen((v) => !v);
@@ -224,12 +240,7 @@ export const App: React.FC = () => {
         setPanelFullScreen(false);
       } else if (matchesKeybind(e, keybinds.toggleSidebar)) {
         e.preventDefault();
-        if (viewMode === 'dashboard') {
-          setViewMode('chat');
-          setSidebarCollapsed(false);
-        } else {
-          setSidebarCollapsed((v) => !v);
-        }
+        setSidebarCollapsed((v) => !v);
       } else if (matchesKeybind(e, keybinds.toggleCode) && activeChatIdRef.current) {
         e.preventDefault();
         handleOpenPanelTab('code');
@@ -266,7 +277,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [keybinds, paletteOpen, settingsTab, modal, panelFullScreen, panelOpen, viewMode, handleOpenPanelTab]);
+  }, [keybinds, paletteOpen, settingsTab, modal, panelFullScreen, panelOpen, handleOpenPanelTab]);
 
   const refreshData = useCallback(async (u: UserProfile, preferredChatId?: string) => {
     try {
@@ -515,26 +526,19 @@ export const App: React.FC = () => {
         <div className="ws-shell flex h-screen w-screen items-center justify-center p-4 text-[var(--ws-text)]">
           <form
             onSubmit={handleProfileSubmit}
-            className="ws-elevated w-full max-w-md space-y-5 border p-7 shadow-xl"
+            className="ws-elevated w-full max-w-sm space-y-4 rounded-[6px] border p-6 shadow-2xl"
           >
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--ws-border-strong)] bg-[var(--ws-bg-card)] font-mono text-sm font-bold text-[var(--ws-accent-text)]">
-                W
-              </div>
-              <div>
-                <h1 className="ws-heading text-base font-semibold text-[var(--ws-text)]">
-                  Workspace
-                </h1>
-                <p className="text-xs text-[var(--ws-text-muted)]">
-                  {pendingUrlJoin.code
-                    ? `Joining room (${pendingUrlJoin.code})`
-                    : 'Local-first multiplayer engineering studio'}
-                </p>
-              </div>
+            <div>
+              <h1 className="text-base font-semibold text-[var(--ws-text)]">Workspace</h1>
+              <p className="mt-0.5 text-xs text-[var(--ws-text-muted)]">
+                {pendingUrlJoin.code
+                  ? `Joining room (${pendingUrlJoin.code})`
+                  : 'Enter your name to begin'}
+              </p>
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-[var(--ws-text-secondary)]">
+              <label className="mb-1 block text-xs text-[var(--ws-text-secondary)]">
                 Display Name
               </label>
               <input
@@ -542,7 +546,7 @@ export const App: React.FC = () => {
                 required
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}
-                placeholder="e.g. Pradyumna"
+                placeholder="Your name"
                 className="ws-input w-full border px-3 py-2 text-sm focus:border-[var(--ws-accent)] focus:outline-none"
               />
             </div>
@@ -552,32 +556,29 @@ export const App: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowHostOption((v) => !v)}
-                  className="text-xs text-[var(--ws-text-muted)] hover:text-[var(--ws-text)]"
+                  className="text-[11.5px] text-[var(--ws-text-muted)] hover:text-[var(--ws-text)]"
                 >
-                  {showHostOption ? 'Hide remote host URL' : 'Connecting to a teammate’s host? (optional)'}
+                  {showHostOption ? 'Hide remote host URL' : 'Joining a friend’s host?'}
                 </button>
                 {showHostOption && (
                   <input
                     value={hostUrlInput}
                     onChange={(e) => setHostUrlInput(e.target.value)}
                     placeholder="https://xxxx.loca.lt or http://192.168.x.x:4848"
-                    className="ws-input mt-2 w-full border px-3 py-2 font-mono text-xs focus:border-[var(--ws-accent)] focus:outline-none"
+                    className="ws-input mt-2 w-full border px-3 py-1.5 font-mono text-xs focus:border-[var(--ws-accent)] focus:outline-none"
                   />
                 )}
               </div>
             )}
 
             {errorToast && (
-              <div className="rounded-lg border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs text-rose-400">
+              <div className="rounded bg-rose-500/15 px-3 py-2 text-xs text-rose-400">
                 {errorToast}
               </div>
             )}
 
-            <button
-              type="submit"
-              className="ws-accent-btn w-full py-2.5 text-sm font-semibold"
-            >
-              {pendingUrlJoin.code ? 'Join Room' : 'Enter Workspace'}
+            <button type="submit" className="ws-accent-btn w-full py-2 text-xs font-semibold">
+              {pendingUrlJoin.code ? 'Join Room' : 'Continue'}
             </button>
           </form>
         </div>
@@ -599,46 +600,34 @@ export const App: React.FC = () => {
         setViewMode('dashboard');
         setPanelFullScreen(false);
       }}
-      onOpenRoomsView={() => {
-        if (viewMode === 'dashboard') {
-          if (chats.length > 0) {
-            if (!activeChatId) setActiveChatId(chats[0].id);
-            setViewMode('chat');
-            setSidebarCollapsed(false);
-          } else {
-            setModal('new-chat');
-          }
-        } else {
-          setSidebarCollapsed((v) => !v);
-        }
-      }}
+      onOpenRoomsView={() => setSidebarCollapsed((v) => !v)}
       onOpenPalette={() => setPaletteOpen(true)}
       onOpenPanelTab={handleOpenPanelTab}
       onOpenSettingsTab={(t) => setSettingsTab(t)}
     />
   );
 
-  // Only show Rooms Sidebar when inside Chat mode — eliminates redundant duplicate room lists on Overview!
-  const sidebarNode =
-    viewMode === 'chat' ? (
-      <Sidebar
-        user={user}
-        chats={chats}
-        activeChatId={activeChatId}
-        onlineCount={Math.max(1, onlineUserIds.length)}
-        collapsed={sidebarCollapsed}
-        borderSide={prefs.sidebarPosition === 'left' ? 'right' : 'left'}
-        remoteHostUrl={remoteHostUrl}
-        onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
-        onDisconnectRemoteHost={handleDisconnectRemoteHost}
-        onSelectChat={(id) => {
-          setActiveChatId(id);
-          setViewMode('chat');
-        }}
-        onNewChat={() => setModal('new-chat')}
-        onJoinChat={() => setModal('join')}
-      />
-    ) : null;
+  // Kept visible in both Welcome and Chat modes just like VS Code's Explorer!
+  const sidebarNode = (
+    <Sidebar
+      user={user}
+      chats={chats}
+      activeChatId={viewMode === 'chat' ? activeChatId : ''}
+      activeChat={activeChat}
+      network={network}
+      onlineCount={Math.max(1, onlineUserIds.length)}
+      collapsed={sidebarCollapsed}
+      borderSide={prefs.sidebarPosition === 'left' ? 'right' : 'left'}
+      remoteHostUrl={remoteHostUrl}
+      onDisconnectRemoteHost={handleDisconnectRemoteHost}
+      onSelectChat={(id) => {
+        setActiveChatId(id);
+        setViewMode('chat');
+      }}
+      onNewChat={() => setModal('new-chat')}
+      onJoinChat={() => setModal('join')}
+    />
+  );
 
   return (
     <ThemeCtx.Provider value={themeCtxVal}>
@@ -647,8 +636,30 @@ export const App: React.FC = () => {
           isDraggingResize ? 'select-none cursor-col-resize' : ''
         }`}
       >
+        {/* Authentic VS Code Top Title & Centered Command Center Bar */}
+        <TitleCommandBar
+          activeChat={activeChat}
+          viewMode={viewMode}
+          sidebarOpen={!sidebarCollapsed}
+          panelOpen={panelOpen}
+          activePanelTab={activePanelTab}
+          keybinds={keybinds}
+          onGoBack={() => {
+            setViewMode('dashboard');
+            setPanelFullScreen(false);
+          }}
+          onGoForward={() => {
+            if (activeChat) setViewMode('chat');
+          }}
+          onOpenPalette={() => setPaletteOpen(true)}
+          onNewChat={() => setModal('new-chat')}
+          onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
+          onOpenPanelTab={handleOpenPanelTab}
+          onOpenSettingsTab={(t) => setSettingsTab(t)}
+        />
+
         {errorToast && (
-          <div className="border-b border-rose-500/30 bg-rose-500/15 px-4 py-1.5 text-center text-xs text-rose-400">
+          <div className="border-b border-rose-500/30 bg-rose-500/15 px-4 py-1 text-center text-xs text-rose-400">
             {errorToast}
           </div>
         )}
@@ -728,8 +739,8 @@ export const App: React.FC = () => {
               {panelOpen && !panelFullScreen && (
                 <div
                   onMouseDown={() => setIsDraggingResize(true)}
-                  title="Drag to resize Chat / Editor split"
-                  className="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-[var(--ws-accent)] active:bg-[var(--ws-accent)]"
+                  title="Drag to resize split"
+                  className="w-[3px] shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-[var(--ws-accent)] active:bg-[var(--ws-accent)]"
                 />
               )}
 
@@ -856,7 +867,7 @@ export const App: React.FC = () => {
           {prefs.sidebarPosition === 'right' && railNode}
         </div>
 
-        {/* Optional Bottom Status Bar */}
+        {/* Bottom VS Code Status Bar (22px) */}
         {prefs.showStatusBar && (
           <StatusBar
             theme={activeTheme}
@@ -908,7 +919,7 @@ export const App: React.FC = () => {
           />
         )}
 
-        {/* Full VS Code-Grade Preferences & Keybindings Workbench */}
+        {/* Preferences & Keybindings Workbench */}
         {settingsTab && (
           <SettingsWorkbench
             initialTab={settingsTab}

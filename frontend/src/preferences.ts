@@ -33,11 +33,11 @@ export interface AppPreferences {
 }
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
-  themeId: 'traditional-clay',
+  themeId: 'vscode-dracula-modern',
   customAccent: '',
-  guiScale: 106,
-  density: 'comfortable',
-  cornerRadius: 'balanced',
+  guiScale: 100,
+  density: 'compact',
+  cornerRadius: 'sharp',
   uiFont: 'sans',
   sidebarPosition: 'left',
   showStatusBar: true,
@@ -109,7 +109,7 @@ export const DEFAULT_KEYBINDS: KeybindMap = KEYBIND_DEFINITIONS.reduce((acc, ite
   return acc;
 }, {} as KeybindMap);
 
-const PREFS_STORAGE_KEY = 'workspace_preferences_v2';
+const PREFS_STORAGE_KEY = 'workspace_preferences_v3';
 const KEYBINDS_STORAGE_KEY = 'workspace_keybinds_v2';
 
 export function loadPreferences(): AppPreferences {

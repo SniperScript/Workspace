@@ -1,32 +1,32 @@
 @import "tailwindcss";
 
 :root {
-  --ws-shell-bg: #1B1818;
-  --ws-bg-activity: #171414;
-  --ws-bg-sidebar: #201C1C;
-  --ws-bg-canvas: #252020;
-  --ws-bg-header: #221E1E;
-  --ws-bg-panel: #1F1B1B;
-  --ws-bg-elevated: #2E2828;
-  --ws-bg-card: #2B2525;
-  --ws-bg-input: #1B1717;
-  --ws-bg-hover: rgba(242, 237, 215, 0.06);
-  --ws-bg-statusbar: #161313;
-  --ws-bubble-me: #2A3B33;
-  --ws-bubble-me-border: rgba(92, 148, 122, 0.42);
-  --ws-bubble-peer: #2E2828;
-  --ws-border: rgba(242, 237, 215, 0.09);
-  --ws-border-strong: rgba(242, 237, 215, 0.17);
-  --ws-text: #F2EDD7;
-  --ws-text-secondary: #D5CEB8;
-  --ws-text-muted: #9C9384;
-  --ws-accent: #E48257;
-  --ws-accent-hover: #EE9269;
-  --ws-secondary: #3A6351;
-  --ws-accent-soft: rgba(228, 130, 87, 0.16);
-  --ws-accent-fg: #191412;
-  --ws-accent-text: #F09A73;
-  --ws-radius: 10px;
+  --ws-shell-bg: #141417;
+  --ws-bg-activity: #141417;
+  --ws-bg-sidebar: #16161A;
+  --ws-bg-canvas: #18181C;
+  --ws-bg-header: #141417;
+  --ws-bg-panel: #18181C;
+  --ws-bg-elevated: #202026;
+  --ws-bg-card: #1E1E24;
+  --ws-bg-input: #202027;
+  --ws-bg-hover: rgba(255, 255, 255, 0.05);
+  --ws-bg-statusbar: #141417;
+  --ws-bubble-me: #26262F;
+  --ws-bubble-me-border: rgba(255, 255, 255, 0.07);
+  --ws-bubble-peer: #202027;
+  --ws-border: rgba(255, 255, 255, 0.06);
+  --ws-border-strong: rgba(255, 255, 255, 0.11);
+  --ws-text: #E6E6EC;
+  --ws-text-secondary: #B4B4C0;
+  --ws-text-muted: #787885;
+  --ws-accent: #9EABFA;
+  --ws-accent-hover: #B4BFFA;
+  --ws-secondary: #50FA7B;
+  --ws-accent-soft: rgba(158, 171, 250, 0.14);
+  --ws-accent-fg: #131318;
+  --ws-accent-text: #A5B4FC;
+  --ws-radius: 6px;
   --ws-font-ui: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
@@ -45,7 +45,7 @@
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(148, 148, 140, 0.28) transparent;
+    scrollbar-color: rgba(148, 148, 160, 0.22) transparent;
   }
 }
 
@@ -58,42 +58,50 @@ html[data-editorial="1"] .ws-heading {
 
 .ws-shell {
   background-color: var(--ws-shell-bg);
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .ws-activity {
   background-color: var(--ws-bg-activity);
   border-color: var(--ws-border);
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .ws-sidebar {
   background-color: var(--ws-bg-sidebar);
   border-color: var(--ws-border);
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .ws-canvas {
   background-color: var(--ws-bg-canvas);
+  transition: background-color 140ms ease;
 }
 
 .ws-header {
   background-color: var(--ws-bg-header);
   border-color: var(--ws-border);
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .ws-panel {
   background-color: var(--ws-bg-panel);
   border-color: var(--ws-border);
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .ws-card {
   background-color: var(--ws-bg-card);
   border-color: var(--ws-border);
   border-radius: var(--ws-radius);
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .ws-elevated {
   background-color: var(--ws-bg-elevated);
   border-color: var(--ws-border-strong);
   border-radius: calc(var(--ws-radius) + 2px);
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .ws-input {
@@ -101,12 +109,13 @@ html[data-editorial="1"] .ws-heading {
   border-color: var(--ws-border-strong);
   color: var(--ws-text);
   border-radius: var(--ws-radius);
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .ws-accent-btn {
   background-color: var(--ws-accent);
   color: var(--ws-accent-fg);
-  border-radius: var(--ws-radius);
+  border-radius: 4px;
   transition: background-color 120ms ease, opacity 120ms ease;
 }
 
@@ -123,14 +132,13 @@ html[data-editorial="1"] .ws-heading {
   display: inline-flex;
   align-items: center;
   border: 1px solid var(--ws-border-strong);
-  background-color: var(--ws-bg-input);
+  background-color: rgba(255, 255, 255, 0.04);
   color: var(--ws-text-secondary);
-  border-radius: 5px;
-  padding: 1px 6px;
+  border-radius: 3px;
+  padding: 1px 5px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.68rem;
-  line-height: 1.35;
-  box-shadow: 0 1px 0 var(--ws-border);
+  line-height: 1.3;
 }
 
 .code-scroll::-webkit-scrollbar {
@@ -139,6 +147,6 @@ html[data-editorial="1"] .ws-heading {
 }
 
 .code-scroll::-webkit-scrollbar-thumb {
-  background: rgba(148, 148, 140, 0.28);
+  background: rgba(148, 148, 160, 0.24);
   border-radius: 9999px;
 }
