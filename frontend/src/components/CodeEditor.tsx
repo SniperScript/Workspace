@@ -47,7 +47,21 @@ export function detectLanguageLabel(filePath: string): string {
   return map[ext] || (ext ? ext.toUpperCase() : 'Plain Text');
 }
 
-function buildEditorTheme(settings: EditorSettings, p: SyntaxPalette, isLight: boolean, scale: number): Extension[] {
+const FONT_STACKS: Record<string, string> = {
+  jetbrains: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+  fira: '"Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+  cascadia: '"Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+  system: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+};
+
+function buildEditorTheme(
+  settings: EditorSettings,
+  p: SyntaxPalette,
+  isLight: boolean,
+  scale: number,
+  fontKey = 'jetbrains',
+  highlightLine = true,
+): Extension[] {
   const fontPx = Math.round(settings.fontSize * (scale / 100) * 10) / 10;
   const baseTheme = EditorView.theme(
     {
@@ -56,7 +70,7 @@ function buildEditorTheme(settings: EditorSettings, p: SyntaxPalette, isLight: b
         color: p.variable,
         fontSize: `${fontPx}px`,
         height: '100%',
-        fontFamily: 'ui-monospace, "JetBrains Mono", "Fira Code", "Cascadia Code", SFMono-Regular, Menlo, Consolas, monospace',
+        fontFamily: FONT_STACKS[fontKey] || FONT_STACKS.jetbrains,
       },
       '.cm-scroller': { overflow: 'auto', lineHeight: '1.65' },
       '.cm-content': { caretColor: p.cursor, padding: '14px 0' },
@@ -64,7 +78,7 @@ function buildEditorTheme(settings: EditorSettings, p: SyntaxPalette, isLight: b
       '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
         backgroundColor: p.selection,
       },
-      '.cm-activeLine': { backgroundColor: p.activeLine },
+      '.cm-activeLine': { backgroundColor: highlightLine ? p.activeLine : 'transparent' },
       '.cm-gutters': {
         backgroundColor: p.gutterBg,
         color: p.gutterFg,
@@ -115,11 +129,18 @@ interface CodeEditorProps {
 }
 
 export const CodeEditor: React.FC<CodeEditorProps> = ({ filePath, value, settings, onChange, onSave }) => {
-  const { theme, scale } = useWorkspaceTheme();
+  const { theme, scale, prefs } = useWorkspaceTheme();
 
   const extensions = useMemo(() => {
     const list: Extension[] = [
-      ...buildEditorTheme(settings, theme.syntax, Boolean(theme.isLight), scale),
+      ...buildEditorTheme(
+        settings,
+        theme.syntax,
+        Boolean(theme.isLight),
+        scale,
+        settings.fontFamily || prefs.editorFontFamily,
+        settings.highlightActiveLine ?? prefs.editorHighlightActiveLine,
+      ),
       ...detectLanguageExtension(filePath),
       keymap.of([
         {
@@ -134,7 +155,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ filePath, value, setting
     ];
     if (settings.wordWrap) list.push(EditorView.lineWrapping);
     return list;
-  }, [filePath, settings, onSave, theme, scale]);
+  }, [filePath, settings, onSave, theme, scale, prefs.editorFontFamily, prefs.editorHighlightActiveLine]);
 
   return (
     <CodeMirror
@@ -146,8 +167,8 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ filePath, value, setting
       onChange={onChange}
       basicSetup={{
         lineNumbers: settings.lineNumbers,
-        highlightActiveLineGutter: true,
-        highlightActiveLine: true,
+        highlightActiveLineGutter: settings.highlightActiveLine ?? prefs.editorHighlightActiveLine,
+        highlightActiveLine: settings.highlightActiveLine ?? prefs.editorHighlightActiveLine,
         foldGutter: true,
         bracketMatching: true,
         closeBrackets: true,

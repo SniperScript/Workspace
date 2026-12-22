@@ -315,6 +315,23 @@ test('human-to-human chat -> add AI later -> AI receives full history & enforces
       }),
     });
     assert.equal(revokedAttempt.status, 400, 'Old joinSecret must be rejected after rotation');
+
+    // 10. Verify multiplayer message reactions & pinned messages
+    const reacted = await (
+      await fetch(`${base}/api/chats/${chat.id}/messages/${m1.message.id}/react`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ emoji: '🔥', userId: dev.id }),
+      })
+    ).json();
+    assert.deepEqual(reacted.reactions['🔥'], [dev.id]);
+
+    const pinned = await (
+      await fetch(`${base}/api/chats/${chat.id}/messages/${m1.message.id}/pin`, {
+        method: 'POST',
+      })
+    ).json();
+    assert.equal(pinned.pinned, true);
   } finally {
     await hub.stop();
     llmServer.close();

@@ -1,12 +1,25 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles } from 'lucide-react';
 import { api, normalizeHostUrl, openSocket } from './api';
 import { ChatView } from './components/ChatView';
 import { DashboardView } from './components/DashboardView';
-import { AddAiModal, JoinChatModal, NewChatModal, SettingsModal } from './components/Modals';
+import { AddAiModal, JoinChatModal, NewChatModal } from './components/Modals';
+import { SettingsWorkbench, type SettingsTabId } from './components/SettingsWorkbench';
 import { Sidebar } from './components/Sidebar';
-import { ActivityBar, CommandPalette, StatusBar, ThemeStudioModal } from './components/Workbench';
+import { ActivityBar, CommandPalette, StatusBar } from './components/Workbench';
 import { WorkspacePanel, type PanelTab } from './components/WorkspacePanel';
+import {
+  DEFAULT_KEYBINDS,
+  DEFAULT_PREFERENCES,
+  loadKeybinds,
+  loadPreferences,
+  matchesKeybind,
+  playSubtleCompletionTone,
+  saveKeybinds,
+  savePreferences,
+  type AppPreferences,
+  type KeybindActionId,
+  type KeybindMap,
+} from './preferences';
 import { ThemeCtx } from './themeContext';
 import { applyThemeToDocument, getThemeById, GUI_SCALES } from './themes';
 import type {
@@ -34,28 +47,44 @@ function readUrlJoinParams(): { code: string; secret: string } {
 }
 
 export const App: React.FC = () => {
-  // Workbench Theme & GUI Scale (default 112% for crisp, comfortable desktop readability)
-  const [themeId, setThemeId] = useState<string>(
-    () => localStorage.getItem('workspace_theme') || 'aurora-obsidian',
-  );
-  const [guiScale, setGuiScale] = useState<number>(() => {
-    const saved = Number(localStorage.getItem('workspace_gui_scale'));
-    return GUI_SCALES.some((s) => s.id === saved) ? saved : 112;
-  });
+  const [prefs, setPrefs] = useState<AppPreferences>(() => loadPreferences());
+  const [keybinds, setKeybinds] = useState<KeybindMap>(() => loadKeybinds());
 
-  const activeTheme = useMemo(() => getThemeById(themeId), [themeId]);
+  const activeTheme = useMemo(() => getThemeById(prefs.themeId), [prefs.themeId]);
 
   useEffect(() => {
-    applyThemeToDocument(activeTheme, guiScale);
-    localStorage.setItem('workspace_theme', activeTheme.id);
-    localStorage.setItem('workspace_gui_scale', String(guiScale));
-  }, [activeTheme, guiScale]);
+    applyThemeToDocument(activeTheme, {
+      scalePct: prefs.guiScale,
+      customAccent: prefs.customAccent,
+      cornerRadius: prefs.cornerRadius,
+      uiFont: prefs.uiFont,
+      density: prefs.density,
+    });
+    savePreferences(prefs);
+  }, [activeTheme, prefs]);
+
+  const updatePrefs = useCallback((patch: Partial<AppPreferences>) => {
+    setPrefs((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const updateKeybind = useCallback((id: KeybindActionId, combo: string) => {
+    setKeybinds((prev) => {
+      const next = { ...prev, [id]: combo };
+      saveKeybinds(next);
+      return next;
+    });
+  }, []);
+
+  const resetKeybinds = useCallback(() => {
+    setKeybinds(DEFAULT_KEYBINDS);
+    saveKeybinds(DEFAULT_KEYBINDS);
+  }, []);
 
   const cycleGuiScale = useCallback(() => {
-    setGuiScale((cur) => {
-      const idx = GUI_SCALES.findIndex((s) => s.id === cur);
+    setPrefs((cur) => {
+      const idx = GUI_SCALES.findIndex((s) => s.id === cur.guiScale);
       const next = GUI_SCALES[(idx + 1) % GUI_SCALES.length];
-      return next.id;
+      return { ...cur, guiScale: next.id };
     });
   }, []);
 
@@ -90,7 +119,7 @@ export const App: React.FC = () => {
   const [network, setNetwork] = useState<NetworkInfo | null>(null);
   const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
 
-  // Resizable & Full-Screen Sliding Layout State
+  // Workbench Layout State
   const [viewMode, setViewMode] = useState<'dashboard' | 'chat'>('dashboard');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -104,6 +133,7 @@ export const App: React.FC = () => {
 
   const [highlightedArtifactId, setHighlightedArtifactId] = useState<string | null>(null);
   const [draftAppend, setDraftAppend] = useState('');
+  const [composerFocusTick, setComposerFocusTick] = useState(0);
   const [lastSavedFileEvent, setLastSavedFileEvent] = useState<{
     chatId: string;
     path: string;
@@ -113,14 +143,15 @@ export const App: React.FC = () => {
   } | null>(null);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [modal, setModal] = useState<null | 'new-chat' | 'join' | 'add-ai' | 'settings' | 'theme'>(
-    null,
-  );
+  const [settingsTab, setSettingsTab] = useState<SettingsTabId | null>(null);
+  const [modal, setModal] = useState<null | 'new-chat' | 'join' | 'add-ai'>(null);
   const [errorToast, setErrorToast] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const activeChatIdRef = useRef<string>('');
   activeChatIdRef.current = activeChatId;
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
 
   const activeChat = chats.find((c) => c.id === activeChatId) || null;
 
@@ -129,6 +160,21 @@ export const App: React.FC = () => {
     setErrorToast(msg);
     setTimeout(() => setErrorToast((cur) => (cur === msg ? null : cur)), 5500);
   };
+
+  const handleOpenPanelTab = useCallback(
+    (tab: PanelTab) => {
+      setViewMode('chat');
+      if (panelOpen && activePanelTab === tab) {
+        setPanelOpen(false);
+        setPanelFullScreen(false);
+        return;
+      }
+      setActivePanelTab(tab);
+      setPanelOpen(true);
+      if (tab === 'code') setSidebarCollapsed(true);
+    },
+    [panelOpen, activePanelTab],
+  );
 
   // Drag-to-resize mouse listeners
   useEffect(() => {
@@ -148,27 +194,79 @@ export const App: React.FC = () => {
     };
   }, [isDraggingResize]);
 
-  // VS Code / Antigravity keyboard shortcuts (Ctrl+K palette, Ctrl+B sidebar, Ctrl+E code editor, Esc)
+  // Global Customizable Keyboard Shortcuts Dispatcher
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (e.key === 'Escape') {
+        if (paletteOpen) setPaletteOpen(false);
+        else if (settingsTab) setSettingsTab(null);
+        else if (modal) setModal(null);
+        else if (panelFullScreen) setPanelFullScreen(false);
+        return;
+      }
+
+      // If recording a keybind inside SettingsWorkbench, capture phase handles it
+      if (matchesKeybind(e, keybinds.commandPalette)) {
         e.preventDefault();
         setPaletteOpen((v) => !v);
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+      } else if (matchesKeybind(e, keybinds.openSettings)) {
         e.preventDefault();
-        setSidebarCollapsed((v) => !v);
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e' && activeChatIdRef.current) {
+        setSettingsTab('appearance');
+      } else if (matchesKeybind(e, keybinds.openKeybinds)) {
         e.preventDefault();
-        setActivePanelTab('code');
-        setPanelOpen((v) => !v);
-      } else if (e.key === 'Escape') {
-        if (paletteOpen) setPaletteOpen(false);
-        else if (panelFullScreen) setPanelFullScreen(false);
+        setSettingsTab('keybinds');
+      } else if (matchesKeybind(e, keybinds.openThemes)) {
+        e.preventDefault();
+        setSettingsTab('themes');
+      } else if (matchesKeybind(e, keybinds.goDashboard)) {
+        e.preventDefault();
+        setViewMode('dashboard');
+        setPanelFullScreen(false);
+      } else if (matchesKeybind(e, keybinds.toggleSidebar)) {
+        e.preventDefault();
+        if (viewMode === 'dashboard') {
+          setViewMode('chat');
+          setSidebarCollapsed(false);
+        } else {
+          setSidebarCollapsed((v) => !v);
+        }
+      } else if (matchesKeybind(e, keybinds.toggleCode) && activeChatIdRef.current) {
+        e.preventDefault();
+        handleOpenPanelTab('code');
+      } else if (matchesKeybind(e, keybinds.toggleTerminal) && activeChatIdRef.current) {
+        e.preventDefault();
+        handleOpenPanelTab('terminal');
+      } else if (matchesKeybind(e, keybinds.toggleChanges) && activeChatIdRef.current) {
+        e.preventDefault();
+        handleOpenPanelTab('changes');
+      } else if (matchesKeybind(e, keybinds.toggleInvite) && activeChatIdRef.current) {
+        e.preventDefault();
+        handleOpenPanelTab('info');
+      } else if (matchesKeybind(e, keybinds.toggleFullscreenCode) && activeChatIdRef.current) {
+        e.preventDefault();
+        setViewMode('chat');
+        if (!panelOpen) {
+          setActivePanelTab('code');
+          setPanelOpen(true);
+          setPanelFullScreen(true);
+        } else {
+          setPanelFullScreen((v) => !v);
+        }
+      } else if (matchesKeybind(e, keybinds.newChannel)) {
+        e.preventDefault();
+        setModal('new-chat');
+      } else if (matchesKeybind(e, keybinds.joinChannel)) {
+        e.preventDefault();
+        setModal('join');
+      } else if (matchesKeybind(e, keybinds.focusComposer) && activeChatIdRef.current) {
+        e.preventDefault();
+        setViewMode('chat');
+        setComposerFocusTick((t) => t + 1);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [panelFullScreen, paletteOpen]);
+  }, [keybinds, paletteOpen, settingsTab, modal, panelFullScreen, panelOpen, viewMode, handleOpenPanelTab]);
 
   const refreshData = useCallback(async (u: UserProfile, preferredChatId?: string) => {
     try {
@@ -209,6 +307,7 @@ export const App: React.FC = () => {
           try {
             const joined = await api.joinChat(pendingUrlJoin.code, verified.id, pendingUrlJoin.secret);
             joinedId = joined.id;
+            setViewMode('chat');
           } catch (err) {
             showError(err);
           } finally {
@@ -269,6 +368,13 @@ export const App: React.FC = () => {
           setMessages((prev) =>
             prev.some((m) => m.id === data.message.id) ? prev : [...prev, data.message],
           );
+          if (data.message.senderType === 'ai' && prefsRef.current.soundOnAiComplete) {
+            playSubtleCompletionTone();
+          }
+        } else if (data.type === 'message_updated' && data.message?.chatId === curId) {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === data.message.id ? data.message : m)),
+          );
         } else if (data.type === 'approval_created' && data.approval?.chatId === curId) {
           setApprovals((prev) =>
             prev.some((a) => a.id === data.approval.id) ? prev : [data.approval, ...prev],
@@ -327,6 +433,7 @@ export const App: React.FC = () => {
         try {
           const joined = await api.joinChat(pendingUrlJoin.code, created.id, pendingUrlJoin.secret);
           joinedId = joined.id;
+          setViewMode('chat');
         } catch (err) {
           showError(err);
         } finally {
@@ -358,7 +465,7 @@ export const App: React.FC = () => {
     } catch {
       throw new Error(
         targetBase
-          ? `Could not reach ${targetBase}. Ask your friend to click "Go Public" in Invite & Info and send you a fresh Secure Token.`
+          ? `Could not reach ${targetBase}. Ask your friend to click "Go Public" in Multiplayer & Tunnel and send you a fresh Secure Token.`
           : 'Could not reach local Workspace server.',
       );
     }
@@ -388,18 +495,6 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleOpenPanelTab = (tab: PanelTab) => {
-    setViewMode('chat');
-    if (panelOpen && activePanelTab === tab) {
-      setPanelOpen(false);
-      setPanelFullScreen(false);
-      return;
-    }
-    setActivePanelTab(tab);
-    setPanelOpen(true);
-    if (tab === 'code') setSidebarCollapsed(true);
-  };
-
   const handleOpenAddAi = async () => {
     try {
       setModels(await api.getModels());
@@ -409,7 +504,10 @@ export const App: React.FC = () => {
     setModal('add-ai');
   };
 
-  const themeCtxVal = useMemo(() => ({ theme: activeTheme, scale: guiScale }), [activeTheme, guiScale]);
+  const themeCtxVal = useMemo(
+    () => ({ theme: activeTheme, scale: prefs.guiScale, prefs, keybinds }),
+    [activeTheme, prefs, keybinds],
+  );
 
   if (!user) {
     return (
@@ -417,31 +515,35 @@ export const App: React.FC = () => {
         <div className="ws-shell flex h-screen w-screen items-center justify-center p-4 text-[var(--ws-text)]">
           <form
             onSubmit={handleProfileSubmit}
-            className="ws-elevated w-full max-w-md space-y-5 rounded-[30px] border p-8 shadow-2xl"
+            className="ws-elevated w-full max-w-md space-y-5 border p-7 shadow-xl"
           >
-            <div className="flex items-center gap-3.5">
-              <div className="ws-accent-soft flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--ws-border-strong)]">
-                <Sparkles className="h-6 w-6" />
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--ws-border-strong)] bg-[var(--ws-bg-card)] font-mono text-sm font-bold text-[var(--ws-accent-text)]">
+                W
               </div>
               <div>
-                <h1 className="text-lg font-semibold text-[var(--ws-text)]">Workspace</h1>
+                <h1 className="ws-heading text-base font-semibold text-[var(--ws-text)]">
+                  Workspace
+                </h1>
                 <p className="text-xs text-[var(--ws-text-muted)]">
-                  {pendingUrlJoin.code ? `Joining chat (${pendingUrlJoin.code})` : 'Human + AI Coding Workbench'}
+                  {pendingUrlJoin.code
+                    ? `Joining room (${pendingUrlJoin.code})`
+                    : 'Local-first multiplayer engineering studio'}
                 </p>
               </div>
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-[var(--ws-text-secondary)]">
-                What&apos;s your name?
+              <label className="mb-1.5 block text-xs font-medium text-[var(--ws-text-secondary)]">
+                Display Name
               </label>
               <input
                 autoFocus
                 required
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}
-                placeholder="Enter your name"
-                className="ws-input w-full rounded-xl border px-3.5 py-2.5 text-sm focus:border-[var(--ws-accent-hover)] focus:outline-none"
+                placeholder="e.g. Pradyumna"
+                className="ws-input w-full border px-3 py-2 text-sm focus:border-[var(--ws-accent)] focus:outline-none"
               />
             </div>
 
@@ -452,36 +554,91 @@ export const App: React.FC = () => {
                   onClick={() => setShowHostOption((v) => !v)}
                   className="text-xs text-[var(--ws-text-muted)] hover:text-[var(--ws-text)]"
                 >
-                  {showHostOption ? 'Hide friend host URL' : 'Joining a friend’s host PC? (optional)'}
+                  {showHostOption ? 'Hide remote host URL' : 'Connecting to a teammate’s host? (optional)'}
                 </button>
                 {showHostOption && (
                   <input
                     value={hostUrlInput}
                     onChange={(e) => setHostUrlInput(e.target.value)}
                     placeholder="https://xxxx.loca.lt or http://192.168.x.x:4848"
-                    className="ws-input mt-2 w-full rounded-xl border px-3 py-2 font-mono text-xs focus:border-[var(--ws-accent-hover)] focus:outline-none"
+                    className="ws-input mt-2 w-full border px-3 py-2 font-mono text-xs focus:border-[var(--ws-accent)] focus:outline-none"
                   />
                 )}
               </div>
             )}
 
             {errorToast && (
-              <div className="rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs text-rose-400">
+              <div className="rounded-lg border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs text-rose-400">
                 {errorToast}
               </div>
             )}
 
             <button
               type="submit"
-              className="ws-accent-btn w-full rounded-xl py-3 text-sm font-semibold shadow-sm transition"
+              className="ws-accent-btn w-full py-2.5 text-sm font-semibold"
             >
-              {pendingUrlJoin.code ? 'Join Chat' : 'Continue'}
+              {pendingUrlJoin.code ? 'Join Room' : 'Enter Workspace'}
             </button>
           </form>
         </div>
       </ThemeCtx.Provider>
     );
   }
+
+  const railNode = (
+    <ActivityBar
+      user={user}
+      viewMode={viewMode}
+      sidebarOpen={!sidebarCollapsed}
+      panelOpen={panelOpen}
+      activePanelTab={activePanelTab}
+      hasActiveChat={Boolean(activeChat)}
+      keybinds={keybinds}
+      borderSide={prefs.sidebarPosition === 'left' ? 'right' : 'left'}
+      onOpenDashboard={() => {
+        setViewMode('dashboard');
+        setPanelFullScreen(false);
+      }}
+      onOpenRoomsView={() => {
+        if (viewMode === 'dashboard') {
+          if (chats.length > 0) {
+            if (!activeChatId) setActiveChatId(chats[0].id);
+            setViewMode('chat');
+            setSidebarCollapsed(false);
+          } else {
+            setModal('new-chat');
+          }
+        } else {
+          setSidebarCollapsed((v) => !v);
+        }
+      }}
+      onOpenPalette={() => setPaletteOpen(true)}
+      onOpenPanelTab={handleOpenPanelTab}
+      onOpenSettingsTab={(t) => setSettingsTab(t)}
+    />
+  );
+
+  // Only show Rooms Sidebar when inside Chat mode — eliminates redundant duplicate room lists on Overview!
+  const sidebarNode =
+    viewMode === 'chat' ? (
+      <Sidebar
+        user={user}
+        chats={chats}
+        activeChatId={activeChatId}
+        onlineCount={Math.max(1, onlineUserIds.length)}
+        collapsed={sidebarCollapsed}
+        borderSide={prefs.sidebarPosition === 'left' ? 'right' : 'left'}
+        remoteHostUrl={remoteHostUrl}
+        onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+        onDisconnectRemoteHost={handleDisconnectRemoteHost}
+        onSelectChat={(id) => {
+          setActiveChatId(id);
+          setViewMode('chat');
+        }}
+        onNewChat={() => setModal('new-chat')}
+        onJoinChat={() => setModal('join')}
+      />
+    ) : null;
 
   return (
     <ThemeCtx.Provider value={themeCtxVal}>
@@ -496,48 +653,9 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        <div className="flex min-h-0 flex-1 gap-2.5 overflow-hidden p-2.5">
-          <ActivityBar
-            user={user}
-            viewMode={viewMode}
-            sidebarOpen={!sidebarCollapsed}
-            panelOpen={panelOpen}
-            activePanelTab={activePanelTab}
-            hasActiveChat={Boolean(activeChat)}
-            onOpenDashboard={() => {
-              setViewMode('dashboard');
-              setPanelFullScreen(false);
-            }}
-            onToggleSidebar={() => {
-              if (viewMode === 'dashboard' && activeChat) {
-                setViewMode('chat');
-                setSidebarCollapsed(false);
-              } else {
-                setSidebarCollapsed((v) => !v);
-              }
-            }}
-            onOpenPalette={() => setPaletteOpen(true)}
-            onOpenPanelTab={handleOpenPanelTab}
-            onOpenThemeStudio={() => setModal('theme')}
-            onOpenSettings={() => setModal('settings')}
-          />
-
-          <Sidebar
-            user={user}
-            chats={chats}
-            activeChatId={viewMode === 'chat' ? activeChatId : ''}
-            onlineCount={Math.max(1, onlineUserIds.length)}
-            collapsed={sidebarCollapsed}
-            remoteHostUrl={remoteHostUrl}
-            onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
-            onDisconnectRemoteHost={handleDisconnectRemoteHost}
-            onSelectChat={(id) => {
-              setActiveChatId(id);
-              setViewMode('chat');
-            }}
-            onNewChat={() => setModal('new-chat')}
-            onJoinChat={() => setModal('join')}
-          />
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          {prefs.sidebarPosition === 'left' && railNode}
+          {prefs.sidebarPosition === 'left' && sidebarNode}
 
           {viewMode === 'chat' && activeChat ? (
             <>
@@ -551,6 +669,7 @@ export const App: React.FC = () => {
                 panelOpen={panelOpen}
                 activePanelTab={activePanelTab}
                 externalDraftAppend={draftAppend}
+                composerFocusTick={composerFocusTick}
                 onConsumeExternalDraft={() => setDraftAppend('')}
                 onSendMessage={async (payload) => {
                   try {
@@ -564,8 +683,27 @@ export const App: React.FC = () => {
                     showError(err);
                   }
                 }}
+                onToggleReaction={async (messageId, emoji) => {
+                  try {
+                    const updated = await api.toggleReaction(activeChat.id, messageId, emoji, user.id);
+                    setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+                  } catch (err) {
+                    showError(err);
+                  }
+                }}
+                onTogglePin={async (messageId) => {
+                  try {
+                    const updated = await api.togglePinMessage(activeChat.id, messageId);
+                    setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+                  } catch (err) {
+                    showError(err);
+                  }
+                }}
                 onOpenAddAi={handleOpenAddAi}
                 onOpenPanelTab={handleOpenPanelTab}
+                onOpenDashboard={() => setViewMode('dashboard')}
+                onOpenThemes={() => setSettingsTab('themes')}
+                onOpenKeybinds={() => setSettingsTab('keybinds')}
                 onDecideApproval={async (approvalId, decision) => {
                   try {
                     await api.decideApproval(activeChat.id, approvalId, decision, user.id);
@@ -587,12 +725,11 @@ export const App: React.FC = () => {
                 }}
               />
 
-              {/* Smooth Drag-to-Resize Handle */}
               {panelOpen && !panelFullScreen && (
                 <div
                   onMouseDown={() => setIsDraggingResize(true)}
-                  title="Drag to resize Chat / Code split"
-                  className="-mx-1 w-2 shrink-0 cursor-col-resize rounded-full bg-transparent transition-colors hover:bg-[var(--ws-accent-soft)] active:bg-[var(--ws-accent)]"
+                  title="Drag to resize Chat / Editor split"
+                  className="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-[var(--ws-accent)] active:bg-[var(--ws-accent)]"
                 />
               )}
 
@@ -664,7 +801,8 @@ export const App: React.FC = () => {
                     setDraftAppend(`\`${filePath}\``);
                     if (panelFullScreen) setPanelFullScreen(false);
                   }}
-                  onOpenThemeStudio={() => setModal('theme')}
+                  onOpenThemeStudio={() => setSettingsTab('themes')}
+                  onOpenEditorSettings={() => setSettingsTab('editor')}
                 />
               )}
             </>
@@ -687,32 +825,59 @@ export const App: React.FC = () => {
                 setPanelOpen(true);
                 setSidebarCollapsed(true);
               }}
+              onOpenChatTerminal={(id) => {
+                setActiveChatId(id);
+                setViewMode('chat');
+                setActivePanelTab('terminal');
+                setPanelOpen(true);
+              }}
               onNewChat={() => setModal('new-chat')}
               onJoinChat={() => setModal('join')}
-              onOpenThemeStudio={() => setModal('theme')}
-              onOpenSettings={() => setModal('settings')}
+              onOpenPalette={() => setPaletteOpen(true)}
+              onOpenSettingsTab={(t) => setSettingsTab(t)}
+              onStartTunnel={async (provider) => {
+                const st = await api.startTunnel(provider);
+                setNetwork((prev) =>
+                  prev ? { ...prev, publicUrl: st.publicUrl, tunnel: st } : prev,
+                );
+                return st;
+              }}
+              onStopTunnel={async () => {
+                const st = await api.stopTunnel();
+                setNetwork((prev) =>
+                  prev ? { ...prev, publicUrl: '', tunnel: st } : prev,
+                );
+                return st;
+              }}
             />
           )}
+
+          {prefs.sidebarPosition === 'right' && sidebarNode}
+          {prefs.sidebarPosition === 'right' && railNode}
         </div>
 
-        {/* Bottom Workbench Status Bar */}
-        <StatusBar
-          theme={activeTheme}
-          scale={guiScale}
-          onlineCount={Math.max(1, onlineUserIds.length)}
-          remoteHostUrl={remoteHostUrl}
-          activeChat={activeChat}
-          network={network}
-          onOpenThemeStudio={() => setModal('theme')}
-          onCycleScale={cycleGuiScale}
-          onOpenPalette={() => setPaletteOpen(true)}
-        />
+        {/* Optional Bottom Status Bar */}
+        {prefs.showStatusBar && (
+          <StatusBar
+            theme={activeTheme}
+            scale={prefs.guiScale}
+            keybinds={keybinds}
+            onlineCount={Math.max(1, onlineUserIds.length)}
+            remoteHostUrl={remoteHostUrl}
+            activeChat={activeChat}
+            network={network}
+            onOpenSettingsTab={(t) => setSettingsTab(t)}
+            onCycleScale={cycleGuiScale}
+            onOpenPalette={() => setPaletteOpen(true)}
+          />
+        )}
 
-        {/* Command Palette (Ctrl+K) */}
+        {/* Command Palette */}
         {paletteOpen && (
           <CommandPalette
             chats={chats}
             activeChat={activeChat}
+            keybinds={keybinds}
             onClose={() => setPaletteOpen(false)}
             onOpenDashboard={() => {
               setViewMode('dashboard');
@@ -736,26 +901,41 @@ export const App: React.FC = () => {
                 setPanelFullScreen((v) => !v);
               }
             }}
-            onOpenThemeStudio={() => setModal('theme')}
-            onOpenSettings={() => setModal('settings')}
+            onOpenSettingsTab={(t) => setSettingsTab(t)}
             onOpenAddAi={handleOpenAddAi}
-            onSetTheme={setThemeId}
-            onSetScale={setGuiScale}
+            onSetTheme={(id) => updatePrefs({ themeId: id })}
+            onSetScale={(sc) => updatePrefs({ guiScale: sc })}
           />
         )}
 
-        {/* Theme Studio Modal */}
-        {modal === 'theme' && (
-          <ThemeStudioModal
-            themeId={activeTheme.id}
-            scale={guiScale}
-            onSetTheme={setThemeId}
-            onSetScale={setGuiScale}
-            onClose={() => setModal(null)}
+        {/* Full VS Code-Grade Preferences & Keybindings Workbench */}
+        {settingsTab && (
+          <SettingsWorkbench
+            initialTab={settingsTab}
+            user={user}
+            prefs={prefs}
+            keybinds={keybinds}
+            providerSettings={settings}
+            onUpdatePrefs={updatePrefs}
+            onResetPrefs={() => setPrefs(DEFAULT_PREFERENCES)}
+            onUpdateKeybind={updateKeybind}
+            onResetKeybinds={resetKeybinds}
+            onSaveProviders={async (payload) => {
+              const updated = await api.updateSettings(payload);
+              setSettings(updated);
+              setModels(await api.getModels());
+            }}
+            onUpdateUserName={async (newName) => {
+              const updated = await api.saveProfile({ id: user.id, name: newName });
+              setUser(updated);
+              localStorage.setItem('workspace_profile', JSON.stringify(updated));
+              await refreshData(updated, activeChatId);
+            }}
+            onClose={() => setSettingsTab(null)}
           />
         )}
 
-        {/* Other Modals */}
+        {/* Room Modals */}
         {modal === 'new-chat' && (
           <NewChatModal
             onCreate={async ({ name, folderPath, department }) => {
@@ -763,7 +943,7 @@ export const App: React.FC = () => {
                 name,
                 creatorUserId: user.id,
                 folderPath,
-                department,
+                department: department || prefs.defaultDepartment,
               });
               setChats((prev) => [created, ...prev.filter((c) => c.id !== created.id)]);
               setActiveChatId(created.id);
@@ -793,18 +973,9 @@ export const App: React.FC = () => {
               });
               setChats((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
             }}
-            onOpenSettings={() => setModal('settings')}
-            onClose={() => setModal(null)}
-          />
-        )}
-
-        {modal === 'settings' && settings && (
-          <SettingsModal
-            settings={settings}
-            onSave={async (payload) => {
-              const updated = await api.updateSettings(payload);
-              setSettings(updated);
-              setModels(await api.getModels());
+            onOpenSettings={() => {
+              setModal(null);
+              setSettingsTab('providers');
             }}
             onClose={() => setModal(null)}
           />

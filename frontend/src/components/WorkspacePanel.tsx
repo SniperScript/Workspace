@@ -33,6 +33,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, buildSecureInviteToken } from '../api';
+import { useWorkspaceTheme } from '../themeContext';
 import { CodeEditor, detectLanguageLabel } from './CodeEditor';
 import type {
   Artifact,
@@ -78,6 +79,7 @@ interface WorkspacePanelProps {
   onRotateInvite: () => Promise<void>;
   onMentionFileInChat: (filePath: string) => void;
   onOpenThemeStudio: () => void;
+  onOpenEditorSettings?: () => void;
 }
 
 const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
@@ -199,20 +201,43 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
   onRotateInvite,
   onMentionFileInChat,
   onOpenThemeStudio,
+  onOpenEditorSettings,
 }) => {
+  const { prefs } = useWorkspaceTheme();
   const isDesktop = Boolean(window.workspaceDesktop?.isDesktop);
   const isLeader = chat.leaderUserId === user.id;
 
-  // Persistent Editor Settings
-  const [editorSettings, setEditorSettings] = useState<EditorSettings>(() => {
-    try {
-      const saved = localStorage.getItem('workspace_editor_settings');
-      return saved ? { ...DEFAULT_EDITOR_SETTINGS, ...JSON.parse(saved) } : DEFAULT_EDITOR_SETTINGS;
-    } catch {
-      return DEFAULT_EDITOR_SETTINGS;
-    }
-  });
+  // Editor settings derived from global Preferences (with quick local overrides synced)
+  const [editorSettings, setEditorSettings] = useState<EditorSettings>(() => ({
+    fontSize: prefs.editorFontSize,
+    fontFamily: prefs.editorFontFamily,
+    tabSize: prefs.editorTabSize,
+    wordWrap: prefs.editorWordWrap,
+    lineNumbers: prefs.editorLineNumbers,
+    highlightActiveLine: prefs.editorHighlightActiveLine,
+    autoSave: prefs.editorAutoSave,
+  }));
   const [showEditorSettings, setShowEditorSettings] = useState(false);
+
+  useEffect(() => {
+    setEditorSettings({
+      fontSize: prefs.editorFontSize,
+      fontFamily: prefs.editorFontFamily,
+      tabSize: prefs.editorTabSize,
+      wordWrap: prefs.editorWordWrap,
+      lineNumbers: prefs.editorLineNumbers,
+      highlightActiveLine: prefs.editorHighlightActiveLine,
+      autoSave: prefs.editorAutoSave,
+    });
+  }, [
+    prefs.editorFontSize,
+    prefs.editorFontFamily,
+    prefs.editorTabSize,
+    prefs.editorWordWrap,
+    prefs.editorLineNumbers,
+    prefs.editorHighlightActiveLine,
+    prefs.editorAutoSave,
+  ]);
 
   const updateEditorSettings = (patch: Partial<EditorSettings>) => {
     setEditorSettings((prev) => {
@@ -257,7 +282,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
   const [notes, setNotes] = useState(chat.notes);
   const [savedNotes, setSavedNotes] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
-  const [revealUrl, setRevealUrl] = useState(false);
+  const [revealUrl, setRevealUrl] = useState(!prefs.maskHostUrlByDefault);
   const [tunnelProvider, setTunnelProvider] = useState<'auto' | 'localtunnel' | 'cloudflared' | 'localhost.run'>('auto');
   const [tunnelLoading, setTunnelLoading] = useState(false);
 
@@ -389,6 +414,15 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
     if (highlightedArtifactId) setSelectedArtId(highlightedArtifactId);
   }, [highlightedArtifactId]);
 
+  // Optional Auto-Save after 1.5s typing pause
+  useEffect(() => {
+    if (prefs.editorAutoSave !== 'delay' || !isDirty || savingFile) return;
+    const t = setTimeout(() => {
+      handleSaveFile();
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [prefs.editorAutoSave, isDirty, savingFile, handleSaveFile]);
+
   useEffect(() => {
     if (!lastSavedFileEvent || lastSavedFileEvent.chatId !== chat.id) return;
     loadTree();
@@ -437,7 +471,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
       className={
         fullScreen
           ? 'ws-panel fixed inset-0 z-40 flex h-screen w-screen flex-col'
-          : 'ws-panel flex h-full min-w-[380px] shrink-0 flex-col overflow-hidden rounded-[26px] border'
+          : 'ws-panel flex h-full min-w-[380px] shrink-0 flex-col overflow-hidden border-l'
       }
     >
       {/* Top Bar */}
@@ -772,12 +806,13 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
                     <button
                       onClick={() => {
                         setShowEditorSettings(false);
-                        onOpenThemeStudio();
+                        if (onOpenEditorSettings) onOpenEditorSettings();
+                        else onOpenThemeStudio();
                       }}
-                      className="ws-accent-soft flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--ws-border-strong)] py-2 text-xs font-semibold transition hover:brightness-110"
+                      className="ws-accent-soft flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--ws-border-strong)] py-2 text-xs font-semibold transition hover:brightness-110"
                     >
                       <Palette className="h-3.5 w-3.5" />
-                      Open Theme Studio (8 Themes)
+                      All Editor Preferences &amp; Themes →
                     </button>
 
                     <div className="flex items-center justify-between">

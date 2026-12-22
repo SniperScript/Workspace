@@ -1,75 +1,73 @@
 @import "tailwindcss";
 
 :root {
-  --ws-shell-bg: radial-gradient(1200px circle at 10% 5%, rgba(124, 58, 237, 0.28), transparent 52%), radial-gradient(900px circle at 92% 12%, rgba(6, 182, 212, 0.22), transparent 50%), #070912;
-  --ws-bg-activity: rgba(13, 16, 29, 0.78);
-  --ws-bg-sidebar: rgba(15, 19, 34, 0.76);
-  --ws-bg-canvas: rgba(13, 16, 28, 0.84);
-  --ws-bg-header: rgba(17, 21, 37, 0.75);
-  --ws-bg-panel: rgba(13, 16, 28, 0.88);
-  --ws-bg-elevated: rgba(22, 27, 46, 0.94);
-  --ws-bg-card: rgba(20, 25, 43, 0.72);
-  --ws-bg-input: rgba(12, 15, 27, 0.85);
-  --ws-bg-hover: rgba(255, 255, 255, 0.065);
-  --ws-bg-statusbar: rgba(11, 14, 25, 0.86);
-  --ws-bubble-me: linear-gradient(135deg, rgba(124, 58, 237, 0.34), rgba(6, 182, 212, 0.22));
-  --ws-bubble-me-border: rgba(139, 92, 246, 0.42);
-  --ws-bubble-peer: rgba(24, 30, 50, 0.88);
-  --ws-border: rgba(255, 255, 255, 0.09);
-  --ws-border-strong: rgba(255, 255, 255, 0.16);
-  --ws-text: #F8FAFC;
-  --ws-text-secondary: #CBD5E1;
-  --ws-text-muted: #8B97B2;
-  --ws-accent: #7C3AED;
-  --ws-accent-hover: #8B5CF6;
-  --ws-accent-grad: linear-gradient(135deg, #7C3AED 0%, #4F46E5 50%, #06B6D4 100%);
-  --ws-hero-grad: linear-gradient(135deg, rgba(124,58,237,0.34) 0%, rgba(59,130,246,0.22) 55%, rgba(6,182,212,0.24) 100%);
-  --ws-accent-soft: rgba(139, 92, 246, 0.18);
-  --ws-accent-fg: #FFFFFF;
-  --ws-accent-text: #C4B5FD;
-  --ws-island-shadow: 0 20px 50px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --ws-shell-bg: #1B1818;
+  --ws-bg-activity: #171414;
+  --ws-bg-sidebar: #201C1C;
+  --ws-bg-canvas: #252020;
+  --ws-bg-header: #221E1E;
+  --ws-bg-panel: #1F1B1B;
+  --ws-bg-elevated: #2E2828;
+  --ws-bg-card: #2B2525;
+  --ws-bg-input: #1B1717;
+  --ws-bg-hover: rgba(242, 237, 215, 0.06);
+  --ws-bg-statusbar: #161313;
+  --ws-bubble-me: #2A3B33;
+  --ws-bubble-me-border: rgba(92, 148, 122, 0.42);
+  --ws-bubble-peer: #2E2828;
+  --ws-border: rgba(242, 237, 215, 0.09);
+  --ws-border-strong: rgba(242, 237, 215, 0.17);
+  --ws-text: #F2EDD7;
+  --ws-text-secondary: #D5CEB8;
+  --ws-text-muted: #9C9384;
+  --ws-accent: #E48257;
+  --ws-accent-hover: #EE9269;
+  --ws-secondary: #3A6351;
+  --ws-accent-soft: rgba(228, 130, 87, 0.16);
+  --ws-accent-fg: #191412;
+  --ws-accent-text: #F09A73;
+  --ws-radius: 10px;
+  --ws-font-ui: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
 @layer base {
   html,
   body,
   #root {
-    background: var(--ws-shell-bg);
+    background-color: var(--ws-shell-bg);
     color: var(--ws-text);
     height: 100%;
     width: 100%;
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--ws-font-ui);
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+    scrollbar-color: rgba(148, 148, 140, 0.28) transparent;
   }
 }
 
-.ws-shell {
-  background: var(--ws-shell-bg);
+html[data-editorial="1"] h1,
+html[data-editorial="1"] h2,
+html[data-editorial="1"] .ws-heading {
+  font-family: Georgia, "Iowan Old Style", "Playfair Display", "Times New Roman", serif;
+  letter-spacing: -0.015em;
 }
 
-.ws-island {
-  background-color: var(--ws-bg-canvas);
-  border-color: var(--ws-border);
-  box-shadow: var(--ws-island-shadow);
-  backdrop-filter: blur(22px);
+.ws-shell {
+  background-color: var(--ws-shell-bg);
 }
 
 .ws-activity {
   background-color: var(--ws-bg-activity);
   border-color: var(--ws-border);
-  backdrop-filter: blur(20px);
 }
 
 .ws-sidebar {
   background-color: var(--ws-bg-sidebar);
   border-color: var(--ws-border);
-  box-shadow: var(--ws-island-shadow);
-  backdrop-filter: blur(22px);
 }
 
 .ws-canvas {
@@ -79,44 +77,41 @@
 .ws-header {
   background-color: var(--ws-bg-header);
   border-color: var(--ws-border);
-  backdrop-filter: blur(18px);
 }
 
 .ws-panel {
   background-color: var(--ws-bg-panel);
   border-color: var(--ws-border);
-  box-shadow: var(--ws-island-shadow);
-  backdrop-filter: blur(22px);
 }
 
 .ws-card {
   background-color: var(--ws-bg-card);
   border-color: var(--ws-border);
-  backdrop-filter: blur(14px);
+  border-radius: var(--ws-radius);
 }
 
 .ws-elevated {
   background-color: var(--ws-bg-elevated);
   border-color: var(--ws-border-strong);
-  backdrop-filter: blur(24px);
+  border-radius: calc(var(--ws-radius) + 2px);
 }
 
 .ws-input {
   background-color: var(--ws-bg-input);
   border-color: var(--ws-border-strong);
   color: var(--ws-text);
+  border-radius: var(--ws-radius);
 }
 
 .ws-accent-btn {
-  background: var(--ws-accent-grad);
+  background-color: var(--ws-accent);
   color: var(--ws-accent-fg);
-  transition: transform 140ms ease, filter 140ms ease, box-shadow 140ms ease;
+  border-radius: var(--ws-radius);
+  transition: background-color 120ms ease, opacity 120ms ease;
 }
 
 .ws-accent-btn:hover:not(:disabled) {
-  filter: brightness(1.08);
-  transform: translateY(-1px);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
+  background-color: var(--ws-accent-hover);
 }
 
 .ws-accent-soft {
@@ -124,24 +119,26 @@
   color: var(--ws-accent-text);
 }
 
-.ws-bento {
-  background-color: var(--ws-bg-card);
-  border-color: var(--ws-border);
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 180ms ease;
-}
-
-.ws-bento:hover {
-  transform: translateY(-2px);
-  border-color: var(--ws-border-strong);
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.16);
+.ws-kbd {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--ws-border-strong);
+  background-color: var(--ws-bg-input);
+  color: var(--ws-text-secondary);
+  border-radius: 5px;
+  padding: 1px 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.68rem;
+  line-height: 1.35;
+  box-shadow: 0 1px 0 var(--ws-border);
 }
 
 .code-scroll::-webkit-scrollbar {
-  height: 7px;
-  width: 7px;
+  height: 6px;
+  width: 6px;
 }
 
 .code-scroll::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.28);
+  background: rgba(148, 148, 140, 0.28);
   border-radius: 9999px;
 }

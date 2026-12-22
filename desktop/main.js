@@ -33,7 +33,7 @@ function createWindow(port) {
     minWidth: 920,
     minHeight: 620,
     title: 'Workspace',
-    backgroundColor: '#0D1017',
+    backgroundColor: '#1B1818',
     autoHideMenuBar: true,
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {

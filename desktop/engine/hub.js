@@ -417,6 +417,23 @@ class EmbeddedWorkspaceHub {
           return sendJson(res, 200, { message: msg, aiTriggered: Boolean(targetAi) });
         }
 
+        if (method === 'POST' && sub.startsWith('messages/') && sub.endsWith('/react')) {
+          const messageId = decodeURIComponent(sub.slice('messages/'.length, -'/react'.length));
+          const body = await readJsonBody(req);
+          const updated = this.store.toggleMessageReaction(chatId, messageId, String(body.emoji || ''), String(body.userId || ''));
+          if (!updated) return sendJson(res, 404, { detail: 'Message not found.' });
+          this.broadcast({ type: 'message_updated', message: updated });
+          return sendJson(res, 200, updated);
+        }
+
+        if (method === 'POST' && sub.startsWith('messages/') && sub.endsWith('/pin')) {
+          const messageId = decodeURIComponent(sub.slice('messages/'.length, -'/pin'.length));
+          const updated = this.store.toggleMessagePin(chatId, messageId);
+          if (!updated) return sendJson(res, 404, { detail: 'Message not found.' });
+          this.broadcast({ type: 'message_updated', message: updated });
+          return sendJson(res, 200, updated);
+        }
+
         // Add AI model into an existing human-to-human chat (with optional full-history catch-up!)
         if (method === 'POST' && sub === 'ai') {
           const body = await readJsonBody(req);

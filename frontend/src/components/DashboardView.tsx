@@ -1,21 +1,29 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  ArrowRight,
+  ArrowUpRight,
+  Check,
   Code2,
+  Copy,
+  Eye,
+  EyeOff,
   FolderGit2,
+  GitBranch,
   Globe,
-  KeyRound,
+  Hash,
+  Keyboard,
+  Loader2,
   LogIn,
-  MessageSquarePlus,
-  MessagesSquare,
+  NotebookPen,
   Palette,
-  Radio,
-  Sparkles,
+  Plus,
+  Search,
+  Settings2,
   Terminal,
   Users,
 } from 'lucide-react';
 import { useWorkspaceTheme } from '../themeContext';
-import type { AiModel, Chat, NetworkInfo, UserProfile } from '../types';
+import type { SettingsTabId } from './SettingsWorkbench';
+import type { AiModel, Chat, NetworkInfo, TunnelState, UserProfile } from '../types';
 
 interface DashboardViewProps {
   user: UserProfile;
@@ -26,31 +34,39 @@ interface DashboardViewProps {
   remoteHostUrl: string;
   onOpenChat: (chatId: string) => void;
   onOpenChatCode: (chatId: string) => void;
+  onOpenChatTerminal: (chatId: string) => void;
   onNewChat: () => void;
   onJoinChat: () => void;
-  onOpenThemeStudio: () => void;
-  onOpenSettings: () => void;
+  onOpenPalette: () => void;
+  onOpenSettingsTab: (tab: SettingsTabId) => void;
+  onStartTunnel: (provider: 'auto' | 'localtunnel' | 'cloudflared' | 'localhost.run') => Promise<TunnelState>;
+  onStopTunnel: () => Promise<TunnelState>;
 }
 
-const CARD_GRADIENTS = [
-  'linear-gradient(135deg, #7C3AED 0%, #3B82F6 100%)',
-  'linear-gradient(135deg, #EC4899 0%, #F43F5E 100%)',
-  'linear-gradient(135deg, #10B981 0%, #06B6D4 100%)',
-  'linear-gradient(135deg, #F59E0B 0%, #EA580C 100%)',
-  'linear-gradient(135deg, #6366F1 0%, #A855F7 100%)',
-  'linear-gradient(135deg, #14B8A6 0%, #3B82F6 100%)',
-];
-
-function greeting(): string {
-  const h = new Date().getHours();
-  if (h < 12) return 'Good morning';
-  if (h < 17) return 'Good afternoon';
-  return 'Good evening';
-}
-
-function shortTime(iso: string): string {
+function maskAddress(url: string): string {
   try {
-    return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const u = new URL(url);
+    return `${u.protocol}//••••••••••${u.port ? `:${u.port}` : ''}`;
+  } catch {
+    return '••••••••••••';
+  }
+}
+
+function formatDateHeader(): string {
+  return new Date().toLocaleDateString([], {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function relativeTime(iso: string): string {
+  try {
+    const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+    if (diffSec < 60) return 'just now';
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+    return new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' });
   } catch {
     return '';
   }
@@ -65,331 +81,445 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   remoteHostUrl,
   onOpenChat,
   onOpenChatCode,
+  onOpenChatTerminal,
   onNewChat,
   onJoinChat,
-  onOpenThemeStudio,
-  onOpenSettings,
+  onOpenPalette,
+  onOpenSettingsTab,
+  onStartTunnel,
+  onStopTunnel,
 }) => {
-  const { theme } = useWorkspaceTheme();
+  const { theme, prefs, keybinds } = useWorkspaceTheme();
+  const [scratchpad, setScratchpad] = useState<string>(
+    () =>
+      localStorage.getItem('workspace_scratchpad_v1') ||
+      '// Personal Engineering Scratchpad (stored locally)\n// Jot shell snippets, branch todos, or review notes here.\n',
+  );
+  const [copiedScratch, setCopiedScratch] = useState(false);
+  const [revealHost, setRevealHost] = useState(!prefs.maskHostUrlByDefault);
+  const [copiedHost, setCopiedHost] = useState(false);
+  const [tunnelBusy, setTunnelBusy] = useState(false);
+
+  useEffect(() => {
+    setRevealHost(!prefs.maskHostUrlByDefault);
+  }, [prefs.maskHostUrlByDefault]);
+
+  const handleScratchChange = (val: string) => {
+    setScratchpad(val);
+    localStorage.setItem('workspace_scratchpad_v1', val);
+  };
+
+  const lanUrl = network?.lanUrls?.[0] || network?.localUrl || window.location.origin;
+  const publicUrl = network?.tunnel?.publicUrl || network?.publicUrl || '';
+  const activeHost = remoteHostUrl || publicUrl || lanUrl;
   const readyModels = models.filter((m) => m.ready);
-  const linkedRepos = chats.filter((c) => Boolean(c.folderPath)).length;
-  const tunnelLive = Boolean(network?.tunnel?.publicUrl);
-  const heroTextLight = theme.id === 'coral-blossom' || theme.id === 'alabaster-studio' || !theme.isLight;
+
+  const shortcutPreview: Array<{ label: string; combo: string }> = [
+    { label: 'Command Palette', combo: keybinds.commandPalette },
+    { label: 'Toggle Code Editor', combo: keybinds.toggleCode },
+    { label: 'Integrated Terminal', combo: keybinds.toggleTerminal },
+    { label: 'Color Schemes', combo: keybinds.openThemes },
+    { label: 'Preferences', combo: keybinds.openSettings },
+  ];
 
   return (
-    <main className="ws-island code-scroll flex h-full min-w-0 flex-1 flex-col overflow-y-auto rounded-[26px] border p-6 lg:p-8">
-      <div className="mx-auto w-full max-w-6xl space-y-7">
-        {/* Vibrant Hero Banner */}
-        <section
-          style={{ background: 'var(--ws-hero-grad)' }}
-          className="relative overflow-hidden rounded-[28px] border border-[var(--ws-border-strong)] p-7 shadow-xl lg:p-9"
-        >
-          {/* Decorative soft ambient orbs */}
-          <div className="pointer-events-none absolute -right-14 -top-14 h-56 w-56 rounded-full bg-white/15 blur-3xl" />
-          <div className="pointer-events-none absolute -bottom-16 left-1/3 h-48 w-48 rounded-full bg-white/10 blur-3xl" />
+    <main className="ws-canvas code-scroll flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
+      {/* Top Editorial Masthead (Single logical place for Search + Room Actions) */}
+      <header className="ws-header sticky top-0 z-10 flex flex-wrap items-center justify-between gap-4 border-b px-7 py-4">
+        <div>
+          <div className="font-mono text-[11px] uppercase tracking-wider text-[var(--ws-text-muted)]">
+            {formatDateHeader()} · Operator: {user.name}
+          </div>
+          <h1 className="ws-heading mt-0.5 text-xl font-semibold tracking-tight text-[var(--ws-text)]">
+            Workspace Overview
+          </h1>
+        </div>
 
-          <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-            <div className="space-y-2.5">
-              <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-black/15 px-3.5 py-1 text-xs font-semibold text-white backdrop-blur-md">
-                <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
-                {remoteHostUrl
-                  ? 'Connected to Teammate Host'
-                  : tunnelLive
-                    ? 'Public Internet Tunnel Live'
-                    : 'Local Engine Ready · Zero-Latency'}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={onOpenPalette}
+            className="ws-input flex w-64 items-center justify-between border px-3 py-1.5 text-xs text-[var(--ws-text-muted)] transition hover:border-[var(--ws-accent)]"
+          >
+            <span className="flex items-center gap-2">
+              <Search className="h-3.5 w-3.5" />
+              Jump or run command...
+            </span>
+            <kbd className="ws-kbd">{keybinds.commandPalette}</kbd>
+          </button>
+
+          <button
+            onClick={onJoinChat}
+            className="flex items-center gap-1.5 rounded-[var(--ws-radius)] border border-[var(--ws-border-strong)] bg-[var(--ws-bg-card)] px-3.5 py-1.5 text-xs font-medium text-[var(--ws-text)] transition hover:bg-[var(--ws-bg-hover)]"
+          >
+            <LogIn className="h-3.5 w-3.5" />
+            Join Room
+          </button>
+
+          <button
+            onClick={onNewChat}
+            className="ws-accent-btn flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New Room
+          </button>
+        </div>
+      </header>
+
+      {/* Asymmetric 12-Column Engineering Grid */}
+      <div className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-6 px-7 py-6 lg:grid-cols-12">
+        {/* LEFT / PRIMARY COLUMN (8 cols) */}
+        <div className="space-y-6 lg:col-span-8">
+          {/* Active Rooms & Linked Worktrees */}
+          <section className="space-y-3">
+            <div className="flex items-baseline justify-between">
+              <h2 className="ws-heading text-sm font-semibold text-[var(--ws-text)]">
+                Rooms &amp; Linked Repositories
+              </h2>
+              <span className="font-mono text-[11px] text-[var(--ws-text-muted)]">
+                {chats.length} {chats.length === 1 ? 'room' : 'rooms'}
+              </span>
+            </div>
+
+            {chats.length === 0 ? (
+              <div className="ws-card border p-8 text-center">
+                <p className="text-sm font-medium text-[var(--ws-text)]">
+                  No active rooms in this workspace
+                </p>
+                <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-[var(--ws-text-muted)]">
+                  Create a room linked to any local codebase folder, or paste a teammate&apos;s{' '}
+                  <code className="font-mono">ws1:</code> invite token to pair-program over LAN or internet tunnel.
+                </p>
+                <div className="mt-4 flex justify-center gap-2">
+                  <button
+                    onClick={onNewChat}
+                    className="ws-accent-btn px-4 py-2 text-xs font-semibold"
+                  >
+                    Create First Room
+                  </button>
+                  <button
+                    onClick={onJoinChat}
+                    className="rounded-[var(--ws-radius)] border border-[var(--ws-border-strong)] px-4 py-2 text-xs font-medium text-[var(--ws-text)] hover:bg-[var(--ws-bg-hover)]"
+                  >
+                    Join via Token
+                  </button>
+                </div>
               </div>
-              <h1
-                className={`text-2xl font-bold tracking-tight lg:text-3xl ${
-                  heroTextLight ? 'text-white' : 'text-[var(--ws-text)]'
-                }`}
-              >
-                {greeting()}, {user.name}
-              </h1>
-              <p
-                className={`max-w-xl text-sm leading-relaxed ${
-                  heroTextLight ? 'text-white/85' : 'text-[var(--ws-text-secondary)]'
-                }`}
-              >
-                Your multiplayer human + AI coding headquarters. Jump into any channel, summon{' '}
-                <span className="font-semibold">@gemini</span>, <span className="font-semibold">@claude</span>,{' '}
-                <span className="font-semibold">@chatgpt</span>, or flip into the embedded code editor in one click.
-              </p>
-            </div>
+            ) : (
+              <div className="ws-card divide-y divide-[var(--ws-border)] overflow-hidden border">
+                {chats.map((chat) => {
+                  const repoName = chat.folderPath
+                    ? chat.folderPath.split(/[\\/]/).filter(Boolean).pop()
+                    : null;
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                onClick={onNewChat}
-                className="flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-xs font-bold text-slate-900 shadow-lg transition hover:-translate-y-0.5 hover:bg-white/95"
-              >
-                <MessageSquarePlus className="h-4 w-4" />
-                New Channel
-              </button>
-              <button
-                onClick={onJoinChat}
-                className="flex items-center gap-2 rounded-full border border-white/30 bg-black/20 px-4 py-2.5 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-black/30"
-              >
-                <LogIn className="h-4 w-4" />
-                Join Teammate
-              </button>
-              <button
-                onClick={onOpenThemeStudio}
-                className="flex items-center gap-2 rounded-full border border-white/30 bg-black/20 px-4 py-2.5 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-black/30"
-              >
-                <Palette className="h-4 w-4" />
-                Themes
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* 4 Bento KPI Cards */}
-        <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <div className="ws-bento rounded-3xl border p-5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[var(--ws-text-muted)]">Active Channels</span>
-              <span
-                style={{ background: CARD_GRADIENTS[0] }}
-                className="flex h-10 w-10 items-center justify-center rounded-2xl text-white shadow-md"
-              >
-                <MessagesSquare className="h-5 w-5" />
-              </span>
-            </div>
-            <div className="mt-3 text-3xl font-bold tracking-tight text-[var(--ws-text)]">
-              {chats.length}
-            </div>
-            <div className="mt-1 text-xs text-[var(--ws-text-muted)]">
-              {linkedRepos} linked {linkedRepos === 1 ? 'codebase' : 'codebases'}
-            </div>
-          </div>
-
-          <div className="ws-bento rounded-3xl border p-5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[var(--ws-text-muted)]">AI Agents Ready</span>
-              <span
-                style={{ background: CARD_GRADIENTS[1] }}
-                className="flex h-10 w-10 items-center justify-center rounded-2xl text-white shadow-md"
-              >
-                <Sparkles className="h-5 w-5" />
-              </span>
-            </div>
-            <div className="mt-3 text-3xl font-bold tracking-tight text-[var(--ws-text)]">
-              {readyModels.length}
-            </div>
-            <div className="mt-1 text-xs text-[var(--ws-text-muted)]">
-              of {models.length} providers available
-            </div>
-          </div>
-
-          <div className="ws-bento rounded-3xl border p-5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[var(--ws-text-muted)]">Teammates Online</span>
-              <span
-                style={{ background: CARD_GRADIENTS[2] }}
-                className="flex h-10 w-10 items-center justify-center rounded-2xl text-white shadow-md"
-              >
-                <Users className="h-5 w-5" />
-              </span>
-            </div>
-            <div className="mt-3 text-3xl font-bold tracking-tight text-[var(--ws-text)]">
-              {onlineCount}
-            </div>
-            <div className="mt-1 flex items-center gap-1.5 text-xs text-emerald-500">
-              <Radio className="h-3.5 w-3.5" />
-              Live WebSocket sync
-            </div>
-          </div>
-
-          <div className="ws-bento rounded-3xl border p-5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[var(--ws-text-muted)]">Host Network</span>
-              <span
-                style={{ background: CARD_GRADIENTS[3] }}
-                className="flex h-10 w-10 items-center justify-center rounded-2xl text-white shadow-md"
-              >
-                <Globe className="h-5 w-5" />
-              </span>
-            </div>
-            <div className="mt-3 text-xl font-bold tracking-tight text-[var(--ws-text)]">
-              {remoteHostUrl ? 'Remote' : tunnelLive ? 'Public' : 'Local LAN'}
-            </div>
-            <div className="mt-1 truncate font-mono text-[11px] text-[var(--ws-text-muted)]">
-              {remoteHostUrl
-                ? remoteHostUrl.replace(/^https?:\/\//, '')
-                : tunnelLive
-                  ? network?.tunnel?.provider || 'localtunnel'
-                  : `Port ${network?.port || 4848}`}
-            </div>
-          </div>
-        </section>
-
-        {/* Active Channels Bento Grid */}
-        <section className="space-y-3.5">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-bold text-[var(--ws-text)]">Your Channels</h2>
-              <p className="text-xs text-[var(--ws-text-muted)]">
-                Jump straight into a conversation or open its linked repository in the editor.
-              </p>
-            </div>
-            <button
-              onClick={onNewChat}
-              className="ws-accent-soft flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition hover:brightness-110"
-            >
-              <MessageSquarePlus className="h-3.5 w-3.5" />
-              Create Channel
-            </button>
-          </div>
-
-          {chats.length === 0 ? (
-            <div className="ws-card flex flex-col items-center justify-center rounded-3xl border border-dashed p-12 text-center">
-              <div className="ws-accent-soft mb-3 flex h-14 w-14 items-center justify-center rounded-2xl">
-                <MessageSquarePlus className="h-7 w-7" />
-              </div>
-              <h3 className="text-base font-semibold text-[var(--ws-text)]">No channels yet</h3>
-              <p className="mt-1 max-w-sm text-xs text-[var(--ws-text-muted)]">
-                Create your first team channel or paste a teammate&apos;s Secure Token to collaborate live.
-              </p>
-              <div className="mt-5 flex gap-2.5">
-                <button
-                  onClick={onNewChat}
-                  className="ws-accent-btn rounded-full px-5 py-2.5 text-xs font-semibold"
-                >
-                  + New Channel
-                </button>
-                <button
-                  onClick={onJoinChat}
-                  className="rounded-full border border-[var(--ws-border-strong)] bg-[var(--ws-bg-elevated)] px-5 py-2.5 text-xs font-semibold text-[var(--ws-text)] hover:bg-[var(--ws-bg-hover)]"
-                >
-                  Join Channel
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {chats.map((chat, i) => (
-                <div
-                  key={chat.id}
-                  className="ws-bento group flex flex-col justify-between rounded-3xl border p-5"
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <div
-                          style={{ background: CARD_GRADIENTS[i % CARD_GRADIENTS.length] }}
-                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-sm font-bold uppercase text-white shadow-md"
-                        >
-                          {chat.name.slice(0, 2)}
-                        </div>
-                        <div className="min-w-0">
-                          <h3 className="truncate text-sm font-bold text-[var(--ws-text)]">
-                            {chat.name}
-                          </h3>
-                          <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--ws-text-muted)]">
-                            {chat.department && (
-                              <span className="rounded-full bg-[var(--ws-accent-soft)] px-2 py-0.5 font-semibold text-[var(--ws-accent-text)]">
-                                {chat.department}
-                              </span>
+                  return (
+                    <div
+                      key={chat.id}
+                      className="flex flex-col justify-between gap-4 p-4 transition hover:bg-[var(--ws-bg-hover)] sm:flex-row sm:items-center"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            onClick={() => onOpenChat(chat.id)}
+                            className="flex items-center gap-1.5 text-sm font-semibold text-[var(--ws-text)] hover:text-[var(--ws-accent-text)]"
+                          >
+                            {repoName ? (
+                              <FolderGit2 className="h-4 w-4 text-[var(--ws-accent-text)]" />
+                            ) : (
+                              <Hash className="h-4 w-4 text-[var(--ws-text-muted)]" />
                             )}
-                            <span>{shortTime(chat.lastActivityAt)}</span>
-                          </div>
+                            <span className="truncate">{chat.name}</span>
+                          </button>
+
+                          {chat.department && (
+                            <span className="rounded border border-[var(--ws-border-strong)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--ws-text-secondary)]">
+                              {chat.department}
+                            </span>
+                          )}
+
+                          {repoName && (
+                            <span className="inline-flex items-center gap-1 rounded bg-[var(--ws-bg-input)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--ws-text-secondary)]">
+                              <GitBranch className="h-3 w-3 text-emerald-500" />
+                              {repoName}:{chat.branchName}
+                            </span>
+                          )}
+
+                          <span className="font-mono text-[10.5px] text-[var(--ws-text-muted)]">
+                            {relativeTime(chat.lastActivityAt)}
+                          </span>
+                        </div>
+
+                        <p className="truncate text-xs text-[var(--ws-text-muted)]">
+                          {chat.lastMessagePreview || 'No messages yet — open thread to begin.'}
+                        </p>
+
+                        <div className="flex flex-wrap items-center gap-3 pt-0.5 text-[11px] text-[var(--ws-text-muted)]">
+                          <span className="inline-flex items-center gap-1">
+                            <Users className="h-3 w-3" />
+                            {chat.memberProfiles.map((m) => m.name).join(', ') || user.name}
+                          </span>
+                          {chat.aiModels.length > 0 && (
+                            <span className="font-mono text-[var(--ws-accent-text)]">
+                              {chat.aiModels.map((m) => m.mention).join(' ')}
+                            </span>
+                          )}
+                          <span className="font-mono opacity-75">Code: {chat.inviteCode}</span>
                         </div>
                       </div>
-                      <span className="shrink-0 rounded-full border border-[var(--ws-border)] px-2.5 py-0.5 font-mono text-[10.5px] text-[var(--ws-text-muted)]">
-                        {chat.inviteCode}
-                      </span>
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          onClick={() => onOpenChat(chat.id)}
+                          className="ws-accent-btn flex items-center gap-1 px-3 py-1.5 text-xs font-semibold"
+                        >
+                          Thread
+                          <ArrowUpRight className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          onClick={() => onOpenChatCode(chat.id)}
+                          title="Open Room in Code Editor"
+                          className="flex items-center gap-1 rounded-[var(--ws-radius)] border border-[var(--ws-border-strong)] bg-[var(--ws-bg-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--ws-text)] hover:bg-[var(--ws-bg-hover)]"
+                        >
+                          <Code2 className="h-3.5 w-3.5 text-[var(--ws-accent-text)]" />
+                          Editor
+                        </button>
+                        <button
+                          onClick={() => onOpenChatTerminal(chat.id)}
+                          title="Open Integrated Terminal"
+                          className="rounded-[var(--ws-radius)] border border-[var(--ws-border)] bg-[var(--ws-bg-elevated)] p-1.5 text-[var(--ws-text-secondary)] hover:text-[var(--ws-text)]"
+                        >
+                          <Terminal className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
 
-                    <p className="mt-3.5 line-clamp-2 min-h-[2.4rem] text-xs leading-relaxed text-[var(--ws-text-secondary)]">
-                      {chat.lastMessagePreview || 'Ready for messages and AI collaboration.'}
-                    </p>
+          {/* Personal Engineering Scratchpad (Real utility, zero fluff) */}
+          <section className="ws-card overflow-hidden border">
+            <div className="ws-header flex items-center justify-between border-b px-4 py-2.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--ws-text)]">
+                <NotebookPen className="h-3.5 w-3.5 text-[var(--ws-accent-text)]" />
+                Operator Scratchpad
+                <span className="font-normal text-[var(--ws-text-muted)]">· auto-saved locally</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-[10.5px] text-[var(--ws-text-muted)]">
+                  {scratchpad.split('\n').length} lines
+                </span>
+                <button
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(scratchpad);
+                    setCopiedScratch(true);
+                    setTimeout(() => setCopiedScratch(false), 1500);
+                  }}
+                  className="flex items-center gap-1 rounded border border-[var(--ws-border-strong)] bg-[var(--ws-bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--ws-text-secondary)] hover:text-[var(--ws-text)]"
+                >
+                  {copiedScratch ? (
+                    <Check className="h-3 w-3 text-emerald-500" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                  {copiedScratch ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+            </div>
+            <textarea
+              rows={7}
+              value={scratchpad}
+              onChange={(e) => handleScratchChange(e.target.value)}
+              spellCheck={false}
+              className="w-full resize-y bg-[var(--ws-bg-input)] p-4 font-mono text-xs leading-relaxed text-[var(--ws-text)] focus:outline-none"
+            />
+          </section>
+        </div>
 
-                    <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-[var(--ws-text-muted)]">
-                      <span className="flex items-center gap-1 rounded-full bg-[var(--ws-bg-hover)] px-2.5 py-0.5">
-                        <Users className="h-3 w-3" />
-                        {chat.members.length}
-                      </span>
-                      {chat.aiModels.length > 0 && (
-                        <span className="ws-accent-soft flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium">
-                          <Sparkles className="h-3 w-3" />
-                          {chat.aiModels.length} AI
-                        </span>
-                      )}
-                      {chat.folderPath && (
-                        <span className="flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-medium text-emerald-500">
-                          <FolderGit2 className="h-3 w-3" />
-                          Repo linked
-                        </span>
-                      )}
-                    </div>
+        {/* RIGHT / INSPECTOR COLUMN (4 cols) */}
+        <div className="space-y-5 lg:col-span-4">
+          {/* Host & Multiplayer Network Inspector */}
+          <section className="ws-card space-y-3 border p-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--ws-text)]">
+                <Globe className="h-3.5 w-3.5 text-[var(--ws-accent-text)]" />
+                Host &amp; Multiplayer
+              </div>
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-emerald-500">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                {onlineCount} online
+              </span>
+            </div>
+
+            <div className="ws-input flex items-center justify-between gap-2 border px-3 py-2 font-mono text-xs">
+              <span className="truncate text-[var(--ws-text-secondary)]">
+                {revealHost ? activeHost : maskAddress(activeHost)}
+              </span>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  onClick={() => setRevealHost((v) => !v)}
+                  title={revealHost ? 'Mask address' : 'Reveal address'}
+                  className="p-1 text-[var(--ws-text-muted)] hover:text-[var(--ws-text)]"
+                >
+                  {revealHost ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                </button>
+                <button
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(activeHost);
+                    setCopiedHost(true);
+                    setTimeout(() => setCopiedHost(false), 1500);
+                  }}
+                  title="Copy Host URL"
+                  className="p-1 text-[var(--ws-text-muted)] hover:text-[var(--ws-text)]"
+                >
+                  {copiedHost ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-500" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {!remoteHostUrl && (
+              <div className="flex items-center justify-between gap-2 pt-0.5 text-xs">
+                <span className="text-[var(--ws-text-muted)]">
+                  {publicUrl ? `Public (${network?.tunnel?.provider || 'tunnel'})` : 'LAN-only mode'}
+                </span>
+                {publicUrl ? (
+                  <button
+                    disabled={tunnelBusy}
+                    onClick={async () => {
+                      setTunnelBusy(true);
+                      try {
+                        await onStopTunnel();
+                      } finally {
+                        setTunnelBusy(false);
+                      }
+                    }}
+                    className="rounded border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-[11px] font-medium text-rose-400 hover:bg-rose-500/20"
+                  >
+                    Stop Tunnel
+                  </button>
+                ) : (
+                  <button
+                    disabled={tunnelBusy}
+                    onClick={async () => {
+                      setTunnelBusy(true);
+                      try {
+                        await onStartTunnel('auto');
+                      } finally {
+                        setTunnelBusy(false);
+                      }
+                    }}
+                    className="flex items-center gap-1.5 rounded border border-[var(--ws-border-strong)] bg-[var(--ws-bg-elevated)] px-3 py-1 text-[11px] font-semibold text-[var(--ws-text)] hover:border-[var(--ws-accent)]"
+                  >
+                    {tunnelBusy && <Loader2 className="h-3 w-3 animate-spin" />}
+                    {tunnelBusy ? 'Opening...' : 'Go Public'}
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* Active Palette & Appearance Card */}
+          <section className="ws-card space-y-3 border p-4">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-2 text-xs font-semibold text-[var(--ws-text)]">
+                <Palette className="h-3.5 w-3.5 text-[var(--ws-accent-text)]" />
+                Color Scheme
+              </span>
+              <button
+                onClick={() => onOpenSettingsTab('themes')}
+                className="text-[11px] font-medium text-[var(--ws-accent-text)] hover:underline"
+              >
+                All 14 Palettes →
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--ws-border)] bg-[var(--ws-bg-input)] p-3">
+              <div>
+                <div className="font-mono text-[9.5px] uppercase tracking-widest text-[var(--ws-text-muted)]">
+                  {theme.mood}
+                </div>
+                <div className="text-sm font-semibold text-[var(--ws-text)]">{theme.name}</div>
+              </div>
+              <div className="flex items-center pl-2">
+                {theme.swatches.map((hex) => (
+                  <span
+                    key={hex}
+                    style={{
+                      backgroundColor: hex,
+                      boxShadow: '0 0 0 2px var(--ws-bg-input)',
+                    }}
+                    className="-ml-2 h-7 w-7 rounded-full"
+                  />
+                ))}
+              </div>
+            </div>
+          </section>
+
+          {/* AI Runtimes Diagnostic */}
+          <section className="ws-card space-y-2.5 border p-4">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-2 text-xs font-semibold text-[var(--ws-text)]">
+                <Settings2 className="h-3.5 w-3.5 text-[var(--ws-accent-text)]" />
+                AI Runtimes ({readyModels.length}/{models.length})
+              </span>
+              <button
+                onClick={() => onOpenSettingsTab('providers')}
+                className="text-[11px] font-medium text-[var(--ws-accent-text)] hover:underline"
+              >
+                API Keys →
+              </button>
+            </div>
+
+            <div className="divide-y divide-[var(--ws-border)] text-xs">
+              {models.slice(0, 7).map((m) => (
+                <div key={m.id} className="flex items-center justify-between py-1.5">
+                  <div className="min-w-0 truncate">
+                    <span className="font-medium text-[var(--ws-text)]">{m.label}</span>{' '}
+                    <span className="font-mono text-[10.5px] text-[var(--ws-text-muted)]">
+                      {m.mention}
+                    </span>
                   </div>
-
-                  <div className="mt-4 flex items-center gap-2 border-t border-[var(--ws-border)] pt-3.5">
-                    <button
-                      onClick={() => onOpenChat(chat.id)}
-                      className="ws-accent-btn flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-xs font-semibold"
-                    >
-                      Open Chat
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      onClick={() => onOpenChatCode(chat.id)}
-                      title="Jump straight to Code Editor"
-                      className="flex items-center gap-1.5 rounded-full border border-[var(--ws-border-strong)] bg-[var(--ws-bg-elevated)] px-3.5 py-2 text-xs font-semibold text-[var(--ws-text)] transition hover:bg-[var(--ws-bg-hover)]"
-                    >
-                      <Code2 className="h-3.5 w-3.5 text-emerald-500" />
-                      Code
-                    </button>
-                  </div>
+                  <span
+                    className={`shrink-0 font-mono text-[10.5px] ${
+                      m.ready ? 'text-emerald-500' : 'text-[var(--ws-text-muted)]'
+                    }`}
+                  >
+                    {m.ready ? 'ready' : 'no key'}
+                  </span>
                 </div>
               ))}
             </div>
-          )}
-        </section>
+          </section>
 
-        {/* AI Fleet Overview Strip */}
-        <section className="ws-card rounded-3xl border p-5">
-          <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-[var(--ws-text)]">AI Model &amp; CLI Fleet</h2>
-              <p className="text-xs text-[var(--ws-text-muted)]">
-                Bring any ready model into a channel and summon it with <code className="font-mono">@mention</code>.
-              </p>
-            </div>
-            <button
-              onClick={onOpenSettings}
-              className="flex items-center gap-1.5 rounded-full border border-[var(--ws-border-strong)] bg-[var(--ws-bg-elevated)] px-3.5 py-1.5 text-xs font-semibold text-[var(--ws-text)] transition hover:bg-[var(--ws-bg-hover)]"
-            >
-              <KeyRound className="h-3.5 w-3.5 text-[var(--ws-accent-text)]" />
-              Configure API Keys
-            </button>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {models.map((m) => (
-              <div
-                key={m.id}
-                className={`flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs ${
-                  m.ready
-                    ? 'border-[var(--ws-border-strong)] bg-[var(--ws-bg-elevated)] text-[var(--ws-text)]'
-                    : 'border-[var(--ws-border)] bg-[var(--ws-bg-hover)] text-[var(--ws-text-muted)] opacity-70'
-                }`}
+          {/* Keyboard Shortcuts Cheat Card */}
+          <section className="ws-card space-y-2.5 border p-4">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-2 text-xs font-semibold text-[var(--ws-text)]">
+                <Keyboard className="h-3.5 w-3.5 text-[var(--ws-accent-text)]" />
+                Keybindings
+              </span>
+              <button
+                onClick={() => onOpenSettingsTab('keybinds')}
+                className="text-[11px] font-medium text-[var(--ws-accent-text)] hover:underline"
               >
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    m.ready ? 'bg-emerald-400 shadow-[0_0_6px_#34d399]' : 'bg-zinc-500'
-                  }`}
-                />
-                {m.provider === 'cli' ? (
-                  <Terminal className="h-3.5 w-3.5" />
-                ) : (
-                  <Sparkles className="h-3.5 w-3.5 text-[var(--ws-accent-text)]" />
-                )}
-                <span className="font-semibold">{m.label}</span>
-                <span className="font-mono text-[11px] opacity-75">{m.mention}</span>
-              </div>
-            ))}
-          </div>
-        </section>
+                Customize →
+              </button>
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              {shortcutPreview.map((s) => (
+                <div key={s.label} className="flex items-center justify-between">
+                  <span className="text-[var(--ws-text-secondary)]">{s.label}</span>
+                  <kbd className="ws-kbd">{s.combo}</kbd>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
       </div>
     </main>
   );

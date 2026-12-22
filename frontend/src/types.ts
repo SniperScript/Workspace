@@ -54,6 +54,8 @@ export interface Message {
   thoughts?: string;
   toolEvents?: ToolEvent[];
   replyToId?: string | null;
+  reactions?: Record<string, string[]>;
+  pinned?: boolean;
   createdAt: string;
 }
 
@@ -138,10 +140,13 @@ export interface GitOverview {
 
 export interface EditorSettings {
   fontSize: number;
+  fontFamily?: 'jetbrains' | 'fira' | 'cascadia' | 'system';
   tabSize: number;
   wordWrap: boolean;
   lineNumbers: boolean;
-  theme: 'obsidian' | 'tokyo' | 'emerald';
+  highlightActiveLine?: boolean;
+  autoSave?: 'off' | 'delay' | 'blur';
+  theme?: string;
 }
 
 export interface DesktopBridge {

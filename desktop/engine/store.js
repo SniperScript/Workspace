@@ -271,11 +271,39 @@ class WorkspaceStore {
       thoughts: msg.thoughts || '',
       toolEvents: msg.toolEvents || [],
       replyToId: msg.replyToId || null,
+      reactions: msg.reactions || {},
+      pinned: Boolean(msg.pinned),
       createdAt: new Date().toISOString(),
     };
     this.data.messages[chatId].push(entry);
     this.save();
     return entry;
+  }
+
+  toggleMessageReaction(chatId, messageId, emoji, userId) {
+    const list = this.data.messages[chatId] || [];
+    const msg = list.find((m) => m.id === messageId);
+    if (!msg || !emoji || !userId) return null;
+    if (!msg.reactions) msg.reactions = {};
+    const cur = Array.isArray(msg.reactions[emoji]) ? msg.reactions[emoji] : [];
+    if (cur.includes(userId)) {
+      const next = cur.filter((id) => id !== userId);
+      if (next.length === 0) delete msg.reactions[emoji];
+      else msg.reactions[emoji] = next;
+    } else {
+      msg.reactions[emoji] = [...cur, userId];
+    }
+    this.save();
+    return msg;
+  }
+
+  toggleMessagePin(chatId, messageId) {
+    const list = this.data.messages[chatId] || [];
+    const msg = list.find((m) => m.id === messageId);
+    if (!msg) return null;
+    msg.pinned = !msg.pinned;
+    this.save();
+    return msg;
   }
 
   // --- Approvals ---

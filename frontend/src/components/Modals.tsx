@@ -19,23 +19,23 @@ const Modal: React.FC<{ title: string; onClose: () => void; children: React.Reac
   children,
 }) => (
   <div
-    className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+    className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
     onMouseDown={onClose}
   >
     <div
       onMouseDown={(e) => e.stopPropagation()}
-      className="ws-elevated w-full max-w-lg rounded-3xl border shadow-2xl"
+      className="ws-elevated w-full max-w-lg border shadow-2xl"
     >
-      <div className="flex items-center justify-between border-b border-[var(--ws-border)] px-6 py-4">
-        <h3 className="text-base font-semibold text-[var(--ws-text)]">{title}</h3>
+      <div className="ws-header flex items-center justify-between border-b px-5 py-3.5">
+        <h3 className="ws-heading text-sm font-semibold text-[var(--ws-text)]">{title}</h3>
         <button
           onClick={onClose}
-          className="rounded-lg p-1.5 text-[var(--ws-text-muted)] hover:bg-[var(--ws-bg-hover)] hover:text-[var(--ws-text)]"
+          className="rounded-md p-1 text-[var(--ws-text-muted)] hover:bg-[var(--ws-bg-hover)] hover:text-[var(--ws-text)]"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
-      <div className="p-6">{children}</div>
+      <div className="p-5">{children}</div>
     </div>
   </div>
 );

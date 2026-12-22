@@ -204,6 +204,16 @@ export const api = {
       `/api/chats/${encodeURIComponent(chatId)}/messages`,
       { method: 'POST', body: JSON.stringify(payload) },
     ),
+  toggleReaction: (chatId: string, messageId: string, emoji: string, userId: string) =>
+    req<Message>(
+      `/api/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/react`,
+      { method: 'POST', body: JSON.stringify({ emoji, userId }) },
+    ),
+  togglePinMessage: (chatId: string, messageId: string) =>
+    req<Message>(
+      `/api/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/pin`,
+      { method: 'POST' },
+    ),
   addAiToChat: (
     chatId: string,
     payload: { modelId: string; addedByUserId: string; readHistoryAndAct: boolean },
