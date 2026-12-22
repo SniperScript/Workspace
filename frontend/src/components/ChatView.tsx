@@ -205,9 +205,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
   };
 
   return (
-    <main className="ws-canvas flex h-full min-w-0 flex-1 flex-col">
+    <main className="ws-island flex h-full min-w-0 flex-1 flex-col overflow-hidden rounded-[26px] border">
       {/* Calm Workbench Header — preserving the exact swift Chat <-> Code toggle */}
-      <header className="ws-header flex items-center justify-between gap-3 border-b px-5 py-3.5">
+      <header className="ws-header flex items-center justify-between gap-3 border-b px-6 py-4">
         <div className="min-w-0">
           <div className="flex items-center gap-2.5">
             <h2 className="truncate text-[16px] font-semibold text-[var(--ws-text)]">{chat.name}</h2>
@@ -389,11 +389,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
               >
                 <div
                   style={{
-                    backgroundColor: isMe ? 'var(--ws-bubble-me)' : 'var(--ws-bubble-peer)',
+                    background: isMe ? 'var(--ws-bubble-me)' : 'var(--ws-bubble-peer)',
                     borderColor: isMe ? 'var(--ws-bubble-me-border)' : 'var(--ws-border)',
                   }}
-                  className={`group max-w-[80%] rounded-2xl border px-4 py-3 shadow-sm ${
-                    isMe ? 'rounded-br-sm' : 'rounded-bl-sm'
+                  className={`group max-w-[80%] rounded-[22px] border px-4 py-3 shadow-sm ${
+                    isMe ? 'rounded-br-md' : 'rounded-bl-md'
                   }`}
                 >
                   <div className="mb-1 flex items-center justify-between gap-4">
@@ -527,9 +527,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
       )}
 
-      {/* Composer with Interactive @mention Autocomplete */}
-      <form onSubmit={handleSubmit} className="px-5 pb-4 pt-2">
-        <div className="ws-input relative mx-auto max-w-3xl rounded-2xl border px-3.5 py-2.5 shadow-sm focus-within:border-[var(--ws-accent-hover)]">
+      {/* Pill Composer with Interactive @mention Autocomplete & Circular Gradient Send */}
+      <form onSubmit={handleSubmit} className="px-6 pb-5 pt-2">
+        <div className="ws-input relative mx-auto max-w-3xl rounded-[28px] border px-4 py-2.5 shadow-md transition focus-within:border-[var(--ws-accent-hover)]">
           {/* @mention Autocomplete Popup */}
           {mentionSuggestions.length > 0 && (
             <div className="ws-elevated absolute bottom-full left-2 mb-2 w-72 overflow-hidden rounded-2xl border p-1.5 shadow-2xl">
@@ -641,7 +641,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             <button
               type="submit"
               disabled={!draft.trim() || sending}
-              className="ws-accent-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-xl shadow-sm transition disabled:opacity-30"
+              className="ws-accent-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-full shadow-md transition disabled:opacity-30"
             >
               <Send className="h-4 w-4" />
             </button>

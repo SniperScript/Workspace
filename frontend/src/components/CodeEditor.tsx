@@ -59,8 +59,8 @@ function buildEditorTheme(settings: EditorSettings, p: SyntaxPalette, isLight: b
         fontFamily: 'ui-monospace, "JetBrains Mono", "Fira Code", "Cascadia Code", SFMono-Regular, Menlo, Consolas, monospace',
       },
       '.cm-scroller': { overflow: 'auto', lineHeight: '1.65' },
-      '.cm-content': { caretColor: p.caret, padding: '14px 0' },
-      '.cm-cursor, .cm-dropCursor': { borderLeftColor: p.caret, borderLeftWidth: '2px' },
+      '.cm-content': { caretColor: p.cursor, padding: '14px 0' },
+      '.cm-cursor, .cm-dropCursor': { borderLeftColor: p.cursor, borderLeftWidth: '2px' },
       '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
         backgroundColor: p.selection,
       },

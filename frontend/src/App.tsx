@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MessageSquarePlus, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { api, normalizeHostUrl, openSocket } from './api';
 import { ChatView } from './components/ChatView';
+import { DashboardView } from './components/DashboardView';
 import { AddAiModal, JoinChatModal, NewChatModal, SettingsModal } from './components/Modals';
 import { Sidebar } from './components/Sidebar';
 import { ActivityBar, CommandPalette, StatusBar, ThemeStudioModal } from './components/Workbench';
@@ -35,7 +36,7 @@ function readUrlJoinParams(): { code: string; secret: string } {
 export const App: React.FC = () => {
   // Workbench Theme & GUI Scale (default 112% for crisp, comfortable desktop readability)
   const [themeId, setThemeId] = useState<string>(
-    () => localStorage.getItem('workspace_theme') || 'antigravity-obsidian',
+    () => localStorage.getItem('workspace_theme') || 'aurora-obsidian',
   );
   const [guiScale, setGuiScale] = useState<number>(() => {
     const saved = Number(localStorage.getItem('workspace_gui_scale'));
@@ -90,6 +91,7 @@ export const App: React.FC = () => {
   const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
 
   // Resizable & Full-Screen Sliding Layout State
+  const [viewMode, setViewMode] = useState<'dashboard' | 'chat'>('dashboard');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [activePanelTab, setActivePanelTab] = useState<PanelTab>('code');
@@ -368,6 +370,7 @@ export const App: React.FC = () => {
     localStorage.setItem('workspace_profile', JSON.stringify(hostProfile));
     setUser(hostProfile);
     setRemoteHostUrl(targetBase);
+    setViewMode('chat');
     await refreshData(hostProfile, joinedChat.id);
   };
 
@@ -386,6 +389,7 @@ export const App: React.FC = () => {
   };
 
   const handleOpenPanelTab = (tab: PanelTab) => {
+    setViewMode('chat');
     if (panelOpen && activePanelTab === tab) {
       setPanelOpen(false);
       setPanelFullScreen(false);
@@ -410,10 +414,10 @@ export const App: React.FC = () => {
   if (!user) {
     return (
       <ThemeCtx.Provider value={themeCtxVal}>
-        <div className="ws-canvas flex h-screen w-screen items-center justify-center p-4 text-[var(--ws-text)]">
+        <div className="ws-shell flex h-screen w-screen items-center justify-center p-4 text-[var(--ws-text)]">
           <form
             onSubmit={handleProfileSubmit}
-            className="ws-elevated w-full max-w-md space-y-5 rounded-3xl border p-8 shadow-2xl"
+            className="ws-elevated w-full max-w-md space-y-5 rounded-[30px] border p-8 shadow-2xl"
           >
             <div className="flex items-center gap-3.5">
               <div className="ws-accent-soft flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--ws-border-strong)]">
@@ -482,7 +486,7 @@ export const App: React.FC = () => {
   return (
     <ThemeCtx.Provider value={themeCtxVal}>
       <div
-        className={`ws-canvas flex h-screen w-screen flex-col overflow-hidden text-[var(--ws-text)] ${
+        className={`ws-shell flex h-screen w-screen flex-col overflow-hidden text-[var(--ws-text)] ${
           isDraggingResize ? 'select-none cursor-col-resize' : ''
         }`}
       >
@@ -492,14 +496,26 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="flex min-h-0 flex-1 gap-2.5 overflow-hidden p-2.5">
           <ActivityBar
             user={user}
+            viewMode={viewMode}
             sidebarOpen={!sidebarCollapsed}
             panelOpen={panelOpen}
             activePanelTab={activePanelTab}
             hasActiveChat={Boolean(activeChat)}
-            onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
+            onOpenDashboard={() => {
+              setViewMode('dashboard');
+              setPanelFullScreen(false);
+            }}
+            onToggleSidebar={() => {
+              if (viewMode === 'dashboard' && activeChat) {
+                setViewMode('chat');
+                setSidebarCollapsed(false);
+              } else {
+                setSidebarCollapsed((v) => !v);
+              }
+            }}
             onOpenPalette={() => setPaletteOpen(true)}
             onOpenPanelTab={handleOpenPanelTab}
             onOpenThemeStudio={() => setModal('theme')}
@@ -509,18 +525,21 @@ export const App: React.FC = () => {
           <Sidebar
             user={user}
             chats={chats}
-            activeChatId={activeChatId}
+            activeChatId={viewMode === 'chat' ? activeChatId : ''}
             onlineCount={Math.max(1, onlineUserIds.length)}
             collapsed={sidebarCollapsed}
             remoteHostUrl={remoteHostUrl}
             onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
             onDisconnectRemoteHost={handleDisconnectRemoteHost}
-            onSelectChat={(id) => setActiveChatId(id)}
+            onSelectChat={(id) => {
+              setActiveChatId(id);
+              setViewMode('chat');
+            }}
             onNewChat={() => setModal('new-chat')}
             onJoinChat={() => setModal('join')}
           />
 
-          {activeChat ? (
+          {viewMode === 'chat' && activeChat ? (
             <>
               <ChatView
                 user={user}
@@ -573,7 +592,7 @@ export const App: React.FC = () => {
                 <div
                   onMouseDown={() => setIsDraggingResize(true)}
                   title="Drag to resize Chat / Code split"
-                  className="w-1.5 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-[var(--ws-accent-soft)] active:bg-[var(--ws-accent)]"
+                  className="-mx-1 w-2 shrink-0 cursor-col-resize rounded-full bg-transparent transition-colors hover:bg-[var(--ws-accent-soft)] active:bg-[var(--ws-accent)]"
                 />
               )}
 
@@ -650,29 +669,29 @@ export const App: React.FC = () => {
               )}
             </>
           ) : (
-            <div className="ws-canvas flex flex-1 flex-col items-center justify-center p-6 text-center">
-              <div className="ws-card mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border">
-                <MessageSquarePlus className="h-6 w-6 text-[var(--ws-text-muted)]" />
-              </div>
-              <h2 className="text-base font-semibold text-[var(--ws-text)]">No chat selected</h2>
-              <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-[var(--ws-text-muted)]">
-                Start a human-to-human chat with your friends or join an existing chat with a Secure Token.
-              </p>
-              <div className="mt-5 flex gap-2.5">
-                <button
-                  onClick={() => setModal('new-chat')}
-                  className="ws-accent-btn rounded-xl px-4 py-2.5 text-xs font-semibold shadow-sm"
-                >
-                  + New Chat
-                </button>
-                <button
-                  onClick={() => setModal('join')}
-                  className="rounded-xl border border-[var(--ws-border-strong)] bg-[var(--ws-bg-card)] px-4 py-2.5 text-xs font-semibold text-[var(--ws-text)] hover:bg-[var(--ws-bg-hover)]"
-                >
-                  Join Friend&apos;s Chat
-                </button>
-              </div>
-            </div>
+            <DashboardView
+              user={user}
+              chats={chats}
+              models={models}
+              network={network}
+              onlineCount={Math.max(1, onlineUserIds.length)}
+              remoteHostUrl={remoteHostUrl}
+              onOpenChat={(id) => {
+                setActiveChatId(id);
+                setViewMode('chat');
+              }}
+              onOpenChatCode={(id) => {
+                setActiveChatId(id);
+                setViewMode('chat');
+                setActivePanelTab('code');
+                setPanelOpen(true);
+                setSidebarCollapsed(true);
+              }}
+              onNewChat={() => setModal('new-chat')}
+              onJoinChat={() => setModal('join')}
+              onOpenThemeStudio={() => setModal('theme')}
+              onOpenSettings={() => setModal('settings')}
+            />
           )}
         </div>
 
@@ -695,12 +714,20 @@ export const App: React.FC = () => {
             chats={chats}
             activeChat={activeChat}
             onClose={() => setPaletteOpen(false)}
-            onSelectChat={(id) => setActiveChatId(id)}
+            onOpenDashboard={() => {
+              setViewMode('dashboard');
+              setPanelFullScreen(false);
+            }}
+            onSelectChat={(id) => {
+              setActiveChatId(id);
+              setViewMode('chat');
+            }}
             onNewChat={() => setModal('new-chat')}
             onJoinChat={() => setModal('join')}
             onOpenPanelTab={handleOpenPanelTab}
             onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
             onToggleFullScreen={() => {
+              setViewMode('chat');
               if (!panelOpen) {
                 setActivePanelTab('code');
                 setPanelOpen(true);
@@ -740,6 +767,7 @@ export const App: React.FC = () => {
               });
               setChats((prev) => [created, ...prev.filter((c) => c.id !== created.id)]);
               setActiveChatId(created.id);
+              setViewMode('chat');
             }}
             onClose={() => setModal(null)}
           />

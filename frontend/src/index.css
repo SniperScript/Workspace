@@ -1,55 +1,75 @@
 @import "tailwindcss";
 
 :root {
-  --ws-bg-activity: #06080C;
-  --ws-bg-sidebar: #0A0D14;
-  --ws-bg-canvas: #0D1017;
-  --ws-bg-header: #0A0D14;
-  --ws-bg-panel: #0B0E16;
-  --ws-bg-elevated: #131824;
-  --ws-bg-card: #111520;
-  --ws-bg-input: #121723;
-  --ws-bg-hover: rgba(255, 255, 255, 0.055);
-  --ws-bg-statusbar: #07090E;
-  --ws-bubble-me: #132620;
-  --ws-bubble-me-border: rgba(16, 185, 129, 0.28);
-  --ws-bubble-peer: #151A27;
-  --ws-border: rgba(255, 255, 255, 0.075);
-  --ws-border-strong: rgba(255, 255, 255, 0.14);
-  --ws-text: #F4F6FB;
+  --ws-shell-bg: radial-gradient(1200px circle at 10% 5%, rgba(124, 58, 237, 0.28), transparent 52%), radial-gradient(900px circle at 92% 12%, rgba(6, 182, 212, 0.22), transparent 50%), #070912;
+  --ws-bg-activity: rgba(13, 16, 29, 0.78);
+  --ws-bg-sidebar: rgba(15, 19, 34, 0.76);
+  --ws-bg-canvas: rgba(13, 16, 28, 0.84);
+  --ws-bg-header: rgba(17, 21, 37, 0.75);
+  --ws-bg-panel: rgba(13, 16, 28, 0.88);
+  --ws-bg-elevated: rgba(22, 27, 46, 0.94);
+  --ws-bg-card: rgba(20, 25, 43, 0.72);
+  --ws-bg-input: rgba(12, 15, 27, 0.85);
+  --ws-bg-hover: rgba(255, 255, 255, 0.065);
+  --ws-bg-statusbar: rgba(11, 14, 25, 0.86);
+  --ws-bubble-me: linear-gradient(135deg, rgba(124, 58, 237, 0.34), rgba(6, 182, 212, 0.22));
+  --ws-bubble-me-border: rgba(139, 92, 246, 0.42);
+  --ws-bubble-peer: rgba(24, 30, 50, 0.88);
+  --ws-border: rgba(255, 255, 255, 0.09);
+  --ws-border-strong: rgba(255, 255, 255, 0.16);
+  --ws-text: #F8FAFC;
   --ws-text-secondary: #CBD5E1;
-  --ws-text-muted: #7C889E;
+  --ws-text-muted: #8B97B2;
   --ws-accent: #7C3AED;
   --ws-accent-hover: #8B5CF6;
-  --ws-accent-soft: rgba(139, 92, 246, 0.16);
+  --ws-accent-grad: linear-gradient(135deg, #7C3AED 0%, #4F46E5 50%, #06B6D4 100%);
+  --ws-hero-grad: linear-gradient(135deg, rgba(124,58,237,0.34) 0%, rgba(59,130,246,0.22) 55%, rgba(6,182,212,0.24) 100%);
+  --ws-accent-soft: rgba(139, 92, 246, 0.18);
   --ws-accent-fg: #FFFFFF;
   --ws-accent-text: #C4B5FD;
+  --ws-island-shadow: 0 20px 50px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 @layer base {
   html,
   body,
   #root {
-    background-color: var(--ws-bg-canvas);
+    background: var(--ws-shell-bg);
     color: var(--ws-text);
     height: 100%;
     width: 100%;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+    scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
   }
+}
+
+.ws-shell {
+  background: var(--ws-shell-bg);
+}
+
+.ws-island {
+  background-color: var(--ws-bg-canvas);
+  border-color: var(--ws-border);
+  box-shadow: var(--ws-island-shadow);
+  backdrop-filter: blur(22px);
 }
 
 .ws-activity {
   background-color: var(--ws-bg-activity);
   border-color: var(--ws-border);
+  backdrop-filter: blur(20px);
 }
 
 .ws-sidebar {
   background-color: var(--ws-bg-sidebar);
   border-color: var(--ws-border);
+  box-shadow: var(--ws-island-shadow);
+  backdrop-filter: blur(22px);
 }
 
 .ws-canvas {
@@ -59,21 +79,26 @@
 .ws-header {
   background-color: var(--ws-bg-header);
   border-color: var(--ws-border);
+  backdrop-filter: blur(18px);
 }
 
 .ws-panel {
   background-color: var(--ws-bg-panel);
   border-color: var(--ws-border);
+  box-shadow: var(--ws-island-shadow);
+  backdrop-filter: blur(22px);
 }
 
 .ws-card {
   background-color: var(--ws-bg-card);
   border-color: var(--ws-border);
+  backdrop-filter: blur(14px);
 }
 
 .ws-elevated {
   background-color: var(--ws-bg-elevated);
   border-color: var(--ws-border-strong);
+  backdrop-filter: blur(24px);
 }
 
 .ws-input {
@@ -83,17 +108,32 @@
 }
 
 .ws-accent-btn {
-  background-color: var(--ws-accent);
+  background: var(--ws-accent-grad);
   color: var(--ws-accent-fg);
+  transition: transform 140ms ease, filter 140ms ease, box-shadow 140ms ease;
 }
 
 .ws-accent-btn:hover:not(:disabled) {
-  background-color: var(--ws-accent-hover);
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
 }
 
 .ws-accent-soft {
   background-color: var(--ws-accent-soft);
   color: var(--ws-accent-text);
+}
+
+.ws-bento {
+  background-color: var(--ws-bg-card);
+  border-color: var(--ws-border);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.ws-bento:hover {
+  transform: translateY(-2px);
+  border-color: var(--ws-border-strong);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.16);
 }
 
 .code-scroll::-webkit-scrollbar {
@@ -102,6 +142,6 @@
 }
 
 .code-scroll::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.26);
+  background: rgba(148, 163, 184, 0.28);
   border-radius: 9999px;
 }

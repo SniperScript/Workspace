@@ -437,7 +437,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({
       className={
         fullScreen
           ? 'ws-panel fixed inset-0 z-40 flex h-screen w-screen flex-col'
-          : 'ws-panel flex h-full min-w-[380px] shrink-0 flex-col border-l'
+          : 'ws-panel flex h-full min-w-[380px] shrink-0 flex-col overflow-hidden rounded-[26px] border'
       }
     >
       {/* Top Bar */}
